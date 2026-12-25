@@ -1,0 +1,48 @@
+namespace core
+
+priv fn sample(ports: Vec<u32>) -> core.Sample {
+    let s = core.Sample { sockets: [], owners: Map.new(), ifaces: [], malformed: 0, unreadable: [] }
+    for p in ports {
+        s.sockets.push(core.Socket {
+            key: core.SocketKey {
+                proto: .Tcp
+                local: core.Endpoint { ip: core.Ip.from_v4(0x0a000001u32), port: p }
+                remote: core.Endpoint { ip: core.Ip.from_v4(0x08080808u32), port: 443 }
+            }
+            state: .Established
+            uid: 0
+            inode: p.to_u64()
+        })
+    }
+    s
+}
+
+test "new, active and closed phases" {
+    let t = core.Tracker.new(10)
+    t.observe(sample([1]), 1_000_000_000)
+    assert t.live[0].phase == core.Phase.Active && t.live[0].preexisting
+    t.observe(sample([1, 2]), 2_000_000_000)
+    assert t.live.len() == 2 && t.live[1].phase == core.Phase.New
+    t.observe(sample([2]), 9_000_000_000)
+    assert t.live.len() == 1 && t.live[0].phase == core.Phase.Active
+    assert t.closed.len() == 1 && t.closed[0].phase == core.Phase.Closed
+    assert t.closed[0].last_ns == 2_000_000_000
+}
+
+test "history is bounded and keeps the newest" {
+    let t = core.Tracker.new(3)
+    for i in 1..9u64 { t.observe(sample([i.to_u32()]), i * 1_000_000_000) }
+    assert t.closed.len() == 3
+    assert t.closed[2].inode == 7
+}
+
+test "a socket entering time wait stays one connection" {
+    let t = core.Tracker.new(10)
+    t.observe(sample([5]), 1_000_000_000)
+    let s = sample([5])
+    s.sockets[0].inode = 0
+    s.sockets[0].state = .TimeWait
+    t.observe(s, 2_000_000_000)
+    assert t.live.len() == 1 && t.closed.len() == 0
+    assert t.live[0].id == 1 && t.live[0].state == core.State.TimeWait
+}

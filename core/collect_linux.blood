@@ -1,0 +1,60 @@
+/// Linux collector: joins `/proc/net` socket tables to owning processes. Needs no privileges;
+/// sockets owned by other users come back without a process.
+namespace core
+
+@derive(Eq, Show)
+pub struct Process {
+    pub pid: u64
+    pub name: str
+}
+
+pub struct Sample {
+    pub sockets: Vec<core.Socket>
+    pub owners: Map<u64, core.Process>
+    pub ifaces: Vec<core.Iface>
+    pub malformed: u64
+    /// Socket tables that could not be read, such as `tcp6` on a kernel without IPv6.
+    pub unreadable: Vec<str>
+}
+
+priv fn inode_of(link: str) -> u64 {
+    if !link.starts_with("socket:[") || !link.ends_with("]") { return 0 }
+    std.num.parse_u64(link[8..link.len() - 1]) ?? 0
+}
+
+priv fn socket_owners() -> Map<u64, core.Process> needs { std.sys.Fs } {
+    let out: Map<u64, core.Process> = Map.new()
+    let procs = std.sys.Fs.list("/proc") ?? []
+    for e in procs {
+        let pid = std.num.parse_u64(e.name) ?? 0
+        if pid == 0 { continue }
+        let fds = std.sys.Fs.list("/proc/${pid}/fd") ?? []
+        let name = ""
+        for fd in fds {
+            let inode = inode_of(std.sys.Fs.read_link("/proc/${pid}/fd/${fd.name}") ?? "")
+            if inode == 0 { continue }
+            if name.is_empty() {
+                let comm = std.sys.Fs.read_text("/proc/${pid}/comm") ?? "unknown"
+                name = comm.trim().clone()
+            }
+            out.insert(inode, core.Process { pid, name: name.clone() })
+        }
+    }
+    out
+}
+
+pub fn collect_linux() -> core.Sample needs { std.sys.Fs } {
+    let s = core.Sample { sockets: [], owners: socket_owners(), ifaces: [], malformed: 0, unreadable: [] }
+    for table in ["tcp", "tcp6", "udp", "udp6"] {
+        let text = std.sys.Fs.read_text("/proc/net/${table}") ?? ""
+        if text.is_empty() {
+            s.unreadable.push(table.clone())
+            continue
+        }
+        let proto: core.Proto = if table.starts_with("tcp") { .Tcp } else { .Udp }
+        s.malformed += parse_sockets(text, proto, mut s.sockets)
+    }
+    let dev = std.sys.Fs.read_text("/proc/net/dev") ?? ""
+    s.ifaces = parse_ifaces(dev)
+    s
+}
