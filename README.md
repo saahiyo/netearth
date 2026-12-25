@@ -56,8 +56,11 @@ If this month's location files are not out yet, use `-Month YYYY-MM` on Windows 
 | Ubuntu 22.04 x86_64, X11 display, software Vulkan | Tested |
 | Linux with a hardware GPU | Not tested |
 | Wayland | Not tested |
+| Windows 11 x86_64, Ryzen 5 5600H with Radeon and RTX 3050 graphics | Tested |
 | Windows Server 2025 x86_64, software Direct3D | Tested on every change |
 | macOS | No collector yet |
+
+On that Windows 11 laptop, with about 70 live connections, dragging the globe drew 66 frames per second and used about one CPU core. Left alone, the app used 7% to 28% of a core, depending on how often new connections opened, and about 130 MB of memory.
 
 On the Ubuntu machine (2 CPUs, no GPU) the app used about 59% of one CPU core and 190 MB of memory over 30 seconds with nobody touching it. Most of that is drawing in software.
 
