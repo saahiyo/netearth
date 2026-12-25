@@ -1,0 +1,22 @@
+namespace winnet.probe
+
+priv fn line(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${s}\n") ?? () }
+
+/// Reads twice, three seconds apart, because Windows starts counting bytes on the first read.
+pub fn main() -> u8 {
+    provide { winnet.WinNet, std.sys.SystemStdio, std.sys.Clock.Live } {
+        let _ = winnet.collect()
+        std.sys.Clock.sleep(std.time.Duration { ns: 3_000_000_000 })
+        let r = winnet.collect()
+        for s in r.sample.sockets {
+            let who = r.sample.owners.lookup(s.inode)
+            let pid = match who { .Some(p) => "${p.pid}\t${p.name}", .None => "0\t" }
+            let bytes = match r.sample.traffic.lookup(s.inode) { .Some(t) => "${t.sent}\t${t.received}", .None => "-\t-" }
+            line("tcp\t${s.key.local.text()}\t${s.key.remote.text()}\t${s.state.label()}\t${pid}\t${bytes}")
+        }
+        for i in r.sample.ifaces { line("if\t${i.name}\t${i.rx}\t${i.tx}") }
+        line("per_conn\t${r.per_conn}")
+        line("zone\t${winnet.home_from_zone() is .Some(_)}")
+        0
+    }
+}

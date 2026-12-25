@@ -1,0 +1,8 @@
+/// Prints what `winnet` reads, so a script can compare it with Windows' own tools.
+Package {
+    name: "winnet.probe"
+    version: "0.1.0"
+    entry: "winnet.probe.main"
+    caps: [.Stdio, .Clock]
+    deps: [Dep { name: "core" }, Dep { name: "winnet", allow_ffi: true }]
+}

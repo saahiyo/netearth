@@ -1,0 +1,153 @@
+namespace winnet
+
+pub shareable extern service WinNet {
+    @target(os: "windows")
+    priv fn tcp_table(@ptr mut buf: [u8], mut size: u32, order: i32, family: u32, class: i32, reserved: u32) -> u32 = "GetExtendedTcpTable";
+    @target(os: "windows")
+    priv fn get_stats4(@ptr row: [u8], kind: i32, @ptr mut rw: [u8], rw_ver: u32, rw_len: u32, @ptr ros: Option<[u8]>, ros_ver: u32, ros_len: u32, @ptr mut rod: [u8], rod_ver: u32, rod_len: u32) -> u32 = "GetPerTcpConnectionEStats";
+    @target(os: "windows")
+    priv fn get_stats6(@ptr row: [u8], kind: i32, @ptr mut rw: [u8], rw_ver: u32, rw_len: u32, @ptr ros: Option<[u8]>, ros_ver: u32, ros_len: u32, @ptr mut rod: [u8], rod_ver: u32, rod_len: u32) -> u32 = "GetPerTcp6ConnectionEStats";
+    @target(os: "windows")
+    priv fn set_stats4(@ptr row: [u8], kind: i32, @ptr rw: [u8], rw_ver: u32, rw_len: u32, offset: u32) -> u32 = "SetPerTcpConnectionEStats";
+    @target(os: "windows")
+    priv fn set_stats6(@ptr row: [u8], kind: i32, @ptr rw: [u8], rw_ver: u32, rw_len: u32, offset: u32) -> u32 = "SetPerTcp6ConnectionEStats";
+    @target(os: "windows")
+    priv fn if_table(@ptr mut buf: [u8], mut size: u32, order: i32) -> u32 = "GetIfTable";
+    @target(os: "windows")
+    priv fn if_entry(@ptr mut row: [u8]) -> u32 = "GetIfEntry2";
+    @target(os: "windows")
+    priv fn snapshot(flags: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot";
+    @target(os: "windows")
+    priv fn first(handle: u64, @ptr mut entry: [u8]) -> i32 = "Process32FirstW";
+    @target(os: "windows")
+    priv fn next(handle: u64, @ptr mut entry: [u8]) -> i32 = "Process32NextW";
+    @target(os: "windows")
+    priv fn close(handle: u64) -> i32 = "CloseHandle";
+    @target(os: "windows")
+    priv fn time_zone(@ptr mut info: [u8]) -> u32 = "GetDynamicTimeZoneInformation";
+}
+
+priv const TOO_SMALL: u32 = 122
+priv const DENIED: u32 = 5
+priv const INVALID_HANDLE: u64 = 0xffff_ffff_ffff_ffffu64
+priv const DATA: i32 = 1
+
+pub struct Reading {
+    pub sample: core.Sample
+    /// False when Windows refused per-connection counters, which need administrator rights.
+    pub per_conn: bool
+}
+
+priv fn zeros(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for _ in 0..n { v.push(0u8) }
+    v
+}
+
+priv fn put_u32(mut b: [u8], at: u64, v: u64) {
+    for i in 0..4u64 { b[at + i] = ((v >> (i * 8)) & 255u64).to_u8() }
+}
+
+/// Every TCP connection with its process, and the byte counters Windows lets this user read.
+/// UDP is absent: Windows does not record a UDP socket's peer.
+pub fn collect() -> winnet.Reading needs { WinNet } {
+    let s = core.Sample { sockets: [], owners: Map.new(), ifaces: [], traffic: Map.new(), malformed: 0, unreadable: [] }
+    if std.os.target() != .Windows { return winnet.Reading { sample: s, per_conn: false } }
+    let names = processes()
+    let per_conn = true
+    for v6 in [false, true] {
+        let .Some(table) = read_tcp(v6) else { s.unreadable.push(if v6 { "tcp6" } else { "tcp" }); continue }
+        for r in parse_tcp(table, v6) {
+            let id = identity(r)
+            s.sockets.push(core.Socket { key: r.key, state: r.state, uid: 0, inode: id })
+            if id == 0 { continue }
+            if names.lookup(r.pid) is .Some(name) { s.owners.insert(id, core.Process { pid: r.pid, name }) }
+            if !per_conn || !(r.state is .Established) { continue }
+            match counters(stats_row(table, r.at, v6), v6) {
+                .Known(t) => s.traffic.insert(id, t)
+                .Later => {}
+                .Refused => per_conn = false
+            }
+        }
+    }
+    s.ifaces = interfaces()
+    winnet.Reading { sample: s, per_conn }
+}
+
+/// The table can grow between asking its size and reading it, so this retries.
+priv fn read_tcp(v6: bool) -> Option<Vec<u8>> needs { WinNet } {
+    if std.os.target() != .Windows { return .None }
+    let size: u32 = 65536
+    for _ in 0..8u64 {
+        let buf = zeros(size.to_u64())
+        let rc = WinNet.tcp_table(mut buf, mut size, 0, if v6 { 23u32 } else { 2u32 }, 8, 0u32)
+        if rc == 0u32 { return .Some(buf) }
+        if rc != TOO_SMALL { return .None }
+        size += 16384u32
+    }
+    .None
+}
+
+priv enum Count { Known(core.Traffic), Later, Refused }
+
+/// Windows counts a connection's bytes only once asked to, so the first reading of each is `.Later`
+/// and totals start from there.
+priv fn counters(row: [u8], v6: bool) -> Count needs { WinNet } {
+    if std.os.target() != .Windows { return .Refused }
+    let on = zeros(1)
+    let rod = zeros(DATA_ROD)
+    let n = DATA_ROD.to_u32()
+    let rc = if v6 { WinNet.get_stats6(row, DATA, mut on, 0u32, 1u32, .None, 0u32, 0u32, mut rod, 0u32, n) }
+        else { WinNet.get_stats4(row, DATA, mut on, 0u32, 1u32, .None, 0u32, 0u32, mut rod, 0u32, n) }
+    if rc == DENIED { return .Refused }
+    // The connection may have closed since the table was read.
+    if rc != 0u32 { return .Later }
+    if on[0] != 0u8 { return .Known(core.Traffic { sent: le(rod, 0, 8), received: le(rod, 16, 8) }) }
+    on[0] = 1u8
+    let set = if v6 { WinNet.set_stats6(row, DATA, on, 0u32, 1u32, 0u32) } else { WinNet.set_stats4(row, DATA, on, 0u32, 1u32, 0u32) }
+    if set == DENIED { .Refused } else { .Later }
+}
+
+/// Names by process id. Needs no rights over the processes.
+priv fn processes() -> Map<u64, str> needs { WinNet } {
+    let out: Map<u64, str> = Map.new()
+    if std.os.target() != .Windows { return out }
+    let h = WinNet.snapshot(2u32, 0u32)
+    if h == INVALID_HANDLE { return out }
+    let e = zeros(PROCESS_ENTRY)
+    put_u32(mut e, 0, PROCESS_ENTRY)
+    let more = WinNet.first(h, mut e)
+    while more != 0 {
+        out.insert(le(e, 8, 4), wide(e, 44, 260))
+        more = WinNet.next(h, mut e)
+    }
+    let _ = WinNet.close(h)
+    out
+}
+
+priv fn interfaces() -> Vec<core.Iface> needs { WinNet } {
+    let out: Vec<core.Iface> = []
+    if std.os.target() != .Windows { return out }
+    let size: u32 = 65536
+    for _ in 0..8u64 {
+        let buf = zeros(size.to_u64())
+        let rc = WinNet.if_table(mut buf, mut size, 0)
+        if rc == TOO_SMALL { size += 8192u32; continue }
+        if rc != 0u32 { return out }
+        for ix in parse_if_indexes(buf) {
+            let row = zeros(IF_ROW2)
+            put_u32(mut row, 8, ix.to_u64())
+            if WinNet.if_entry(mut row) != 0u32 { continue }
+            if parse_if(row) is .Some(i) { out.push(i) }
+        }
+        return out
+    }
+    out
+}
+
+pub fn home_from_zone() -> Option<core.Spot> needs { WinNet } {
+    if std.os.target() != .Windows { return .None }
+    let info = zeros(432)
+    if WinNet.time_zone(mut info) == 0xffff_ffffu32 { return .None }
+    zone_spot(wide(info, 172, 128))
+}

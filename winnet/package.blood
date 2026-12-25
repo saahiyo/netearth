@@ -1,0 +1,16 @@
+/// Reads connections, processes, interface counters and the time zone from Windows. Every call here
+/// asks the local system only.
+Package {
+    name: "winnet"
+    version: "0.1.0"
+    deps: [Dep { name: "core" }]
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "GetExtendedTcpTable", "GetPerTcpConnectionEStats", "SetPerTcpConnectionEStats"
+            "GetPerTcp6ConnectionEStats", "SetPerTcp6ConnectionEStats", "GetIfTable", "GetIfEntry2"
+            "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle"
+            "GetDynamicTimeZoneInformation"
+        ]
+        windows: Link { libs: ["iphlpapi"] }
+    } }
+}
