@@ -213,6 +213,18 @@ static void ensure_win_init(void) {
     InitOnceExecuteOnce(&g_win_init_once, win_global_init_cb, NULL, NULL);
 }
 
+// NetEarth: the `.ico` file beside the program and named after it, or NULL. A Blood build cannot
+// embed an icon in the program itself.
+static HICON win_file_icon(int cx, int cy) {
+    WCHAR path[MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (n < 5u || n >= MAX_PATH || path[n - 4u] != L'.') return NULL;
+    path[n - 3u] = L'i';
+    path[n - 2u] = L'c';
+    path[n - 1u] = L'o';
+    return (HICON)LoadImageW(NULL, path, IMAGE_ICON, cx, cy, LR_LOADFROMFILE);
+}
+
 static bool win_wndclass_acquire(void) {
     HINSTANCE hinst = g_wndclass_hinst;
     if (!hinst) return false;
@@ -236,6 +248,8 @@ static bool win_wndclass_acquire(void) {
     wc.hCursor = NULL; // Managed per-window in WM_SETCURSOR
     wc.hbrBackground = NULL; // Avoid white GDI flash before first D3D12 frame
     wc.lpszClassName = g_wndclass_name;
+    wc.hIcon = win_file_icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
+    wc.hIconSm = win_file_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
     bool ok = false;
     if (RegisterClassExW(&wc) != 0) {
         g_wndclass_owned = true;

@@ -34,12 +34,15 @@ pub fn World.flat_outlines(w: globe.World, c: globe.Camera, scale: f64, hw: f32,
     }
 }
 
-pub fn World.flat_land(w: globe.World, c: globe.Camera, scale: f64, hw: f32, hh: f32, stride: u64, mut out: Vec<globe.Dot>) {
-    let i: u64 = 0
-    while i < w.dot_degrees.len() {
-        let (x, y) = c.flat(scale, w.dot_degrees[i].0, w.dot_degrees[i].1)
-        if within(x, y, hw, hh) { out.push(globe.Dot { x, y, glow: 0.6 }) }
-        i += if stride == 0 { 1 } else { stride }
+pub fn World.flat_land(w: globe.World, c: globe.Camera, scale: f64, hw: f32, hh: f32, mut out: Vec<globe.Face>) {
+    let half = (180.0 * scale).to_f32()
+    for i in 0..w.corner_degrees.len() / 3 {
+        let (ax, ay) = c.flat(scale, w.corner_degrees[i * 3].0, w.corner_degrees[i * 3].1)
+        let (bx, by) = c.flat(scale, w.corner_degrees[i * 3 + 1].0, w.corner_degrees[i * 3 + 1].1)
+        let (dx, dy) = c.flat(scale, w.corner_degrees[i * 3 + 2].0, w.corner_degrees[i * 3 + 2].1)
+        if std.f32.abs(ax - bx) > half || std.f32.abs(ax - dx) > half || std.f32.abs(bx - dx) > half { continue }
+        if !within(ax, ay, hw, hh) && !within(bx, by, hw, hh) && !within(dx, dy, hw, hh) { continue }
+        out.push(globe.Face { x0: ax, y0: ay, x1: bx, y1: by, x2: dx, y2: dy })
     }
 }
 
