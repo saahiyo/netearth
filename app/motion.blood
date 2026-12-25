@@ -51,6 +51,13 @@ pub fn Glide.stop(mut g: app.Glide) {
     g.north = 0.0
 }
 
+/// Ends all movement at once, where a flight or zoom was heading.
+pub fn Glide.finish(mut g: app.Glide, cam: globe.Camera, flat: bool) -> globe.Camera {
+    g.east = 0.0
+    g.north = 0.0
+    g.step(cam, 10.0, flat)
+}
+
 /// The camera `dt` seconds later.
 pub fn Glide.step(mut g: app.Glide, cam: globe.Camera, dt: f64, flat: bool) -> globe.Camera {
     let c = cam
@@ -83,7 +90,7 @@ pub fn zoomed_about(c: globe.Camera, zoom: f64, a: app.Anchor, flat: bool) -> gl
     let next = c.zoomed(zoom / c.zoom)
     let .Some(was) = under(c, a, flat) else { return next }
     // Near a pole or the globe's edge a small zoom would swing the view far round.
-    let most = 30.0 * std.f64.abs(next.zoom / c.zoom - 1.0)
+    let most = if flat { 360.0 } else { 30.0 * std.f64.abs(next.zoom / c.zoom - 1.0) }
     for _ in 0..3u64 {
         let .Some(now) = under(next, a, flat) else { return next }
         next = next.moved(held(short_way(was.0 - now.0), most), held(was.1 - now.1, most))
