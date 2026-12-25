@@ -17,3 +17,15 @@ test "the traffic source steps through interfaces, and survives one disappearing
     assert busiest([]) is .None
     assert busiest([iface("a", 1), iface("b", 2)]) == .Some("b")
 }
+
+test "the busiest map fits the 131072 triangles Direct3D draws" {
+    let s = State { world: globe.World.load() }
+    let marks: Vec<app.Marker> = []
+    for i in 0..600u64 { marks.push(Marker { lon: (i % 60).to_f64() * 6.0 - 180.0, lat: (i / 60).to_f64() * 14.0 - 63.0, count: 3, fresh: false }) }
+    s.settings.home = .Some(core.Spot { lon: 0.0, lat: 0.0 })
+    for flat in [false, true] {
+        s.settings.flat = flat
+        let n = map_tris(s, marks, 1400.0, 800.0).len()
+        assert n < 131072 && n > 4096
+    }
+}

@@ -53,7 +53,7 @@ On the tested machine (2 CPUs, no GPU) the app used about 59% of one CPU core an
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |
 | `tools/worldgen` | Builds the world shapes from Natural Earth |
-| `pkg` | Unmodified copy of BloodLang's UI packages, v0.0.23 |
+| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with one change: a higher triangle limit in `ui/win/d3d12_win.c` |
 
 Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
 
