@@ -180,6 +180,14 @@ const drop = (e) => { if (held && e.timeStamp - held.t > 60) spin = tilt = 0; he
 canvas.addEventListener('pointerup', drop)
 canvas.addEventListener('pointercancel', drop)
 canvas.addEventListener('pointerleave', () => { mouse = null; wake() })
+canvas.addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[e.key]
+  if (!step) return
+  e.preventDefault()
+  lon += step[0]
+  lat = Math.max(-70, Math.min(70, lat + step[1]))
+  wake()
+})
 new ResizeObserver(resize).observe(canvas)
 new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake() }).observe(canvas)
 still.addEventListener('change', wake)
