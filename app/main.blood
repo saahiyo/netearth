@@ -166,7 +166,7 @@ fn next_source(s: app.State) -> Option<str> {
     for i in 0..snap.rates.len() {
         if snap.rates[i].name == now && i + 1 < snap.rates.len() { return .Some(snap.rates[i + 1].name.clone()) }
     }
-    if !snap.per_conn { return busiest(snap.rates[..1]) }
+    if !snap.per_conn && !snap.rates.is_empty() { return .Some(snap.rates[0].name.clone()) }
     .None
 }
 
