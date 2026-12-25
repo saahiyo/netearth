@@ -1,4 +1,4 @@
-/// Preferences, stored as `key=value` lines in `$XDG_CONFIG_HOME/netearth/settings`.
+/// Preferences, stored as `key=value` lines in the settings folder.
 namespace app
 
 @derive(Copy, Eq, Show)
@@ -7,12 +7,6 @@ pub struct Settings {
     pub flat: bool = false
     pub heat: bool = false
     pub reduce_motion: bool = false
-}
-
-pub fn config_dir() -> str needs { std.sys.Env } {
-    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
-    if !base.is_empty() { return "${base}/netearth" }
-    "${std.sys.Env.var("HOME") ?? "."}/.config/netearth"
 }
 
 fn milli(v: f64) -> i64 { std.f64.round(v * 1000.0).to_i64() }
@@ -50,14 +44,14 @@ pub fn Settings.parse(text: str) -> app.Settings {
 }
 
 pub fn Settings.load(dir: str) -> app.Settings needs { std.sys.Fs } {
-    app.Settings.parse(std.sys.Fs.read_text("${dir}/settings") ?? "")
+    app.Settings.parse(std.sys.Fs.read_text(join(dir, "settings")) ?? "")
 }
 
 /// False when the file could not be written. The write replaces the file atomically.
 pub fn Settings.save(s: app.Settings, dir: str) -> bool needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(dir)?
-        std.sys.write_text("${dir}/settings", s.text())?
+        std.sys.write_text(join(dir, "settings"), s.text())?
         true
     } catch { _ => false }
 }

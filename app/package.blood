@@ -2,12 +2,13 @@ Package {
     name: "app"
     version: "0.1.0"
     entry: "app.main"
-    ffi: .Some { value: Ffi {} }
+    ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }
     deps: [
         Dep { name: "core" }
         Dep { name: "geo" }
         Dep { name: "globe" }
         Dep { name: "tcpdiag", allow_ffi: true }
+        Dep { name: "winnet", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
     ]

@@ -1,4 +1,4 @@
-/// Background sampling. The UI thread never touches `/proc`.
+/// Background sampling. The UI thread never waits on the system.
 namespace app
 
 pub struct Snapshot {
@@ -20,7 +20,7 @@ pub struct Snapshot {
 pub const KEEP_CLOSED: u64 = 2000
 
 /// Samples until `ch` closes. A full channel drops the snapshot: the next one supersedes it.
-pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
+pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks, winnet.WinNet } {
     let t = core.Tracker.new(KEEP_CLOSED)
     let city = map_db(dir, "city.mmdb")
     defer { std.ReadMap.close(move city) ?? () }
@@ -33,10 +33,8 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) 
     let prev_ns: u64 = 0
     loop {
         let start = std.sys.Clock.now()
-        let s = core.collect_linux()
-        let counters = tcpdiag.query()
-        let per_conn = counters is .Some(_)
-        for c in counters ?? [] { s.traffic.insert(c.inode, core.Traffic { sent: c.sent, received: c.received }) }
+        let read = read_system()
+        let s = read.sample
         t.observe(s, start)
         locate(t.live, city.view_of(), city_db, asn.view_of(), asn_db, mut cache)
         let rates = core.iface_rates(prev, s.ifaces, start - prev_ns)
@@ -51,7 +49,7 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) 
             has_city: city_db is .Some(_)
             has_asn: asn_db is .Some(_)
             rates
-            per_conn
+            per_conn: read.per_conn
             at_ns: start
             took_ns: std.sys.Clock.now() - start
             malformed: s.malformed

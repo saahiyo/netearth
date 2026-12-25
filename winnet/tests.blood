@@ -1,0 +1,85 @@
+namespace winnet
+
+priv fn put(mut b: [u8], at: u64, bytes: [u8]) { for i in 0..bytes.len() { b[at + i] = bytes[i] } }
+
+test "an IPv4 table row decodes and cut-off rows are dropped" {
+    let b = zeros(8 + 160 * 2)
+    b[0] = 3u8
+    b[8] = 5u8
+    put(mut b, 12, [192u8, 168u8, 1u8, 7u8, 0xc0u8, 0x01u8])
+    put(mut b, 20, [8u8, 8u8, 4u8, 4u8, 0x01u8, 0xbbu8])
+    b[28] = 42u8
+    b[32] = 9u8
+    let rows = parse_tcp(b, false)
+    assert rows.len() == 2
+    assert rows[0].key.local.text() == "192.168.1.7:49153"
+    assert rows[0].key.remote.text() == "8.8.4.4:443"
+    assert rows[0].state == .Established && rows[0].pid == 42 && rows[0].created == 9
+    assert identity(rows[0]) != 0 && identity(rows[1]) == 0
+    assert stats_row(b, rows[0].at, false).len() == 20
+    assert parse_tcp([], false).is_empty()
+}
+
+test "an IPv6 table row decodes and its statistics key puts the state first" {
+    let b = zeros(8 + 192)
+    b[0] = 1u8
+    put(mut b, 8, [0x20u8, 0x01u8, 0x0du8, 0xb8u8])
+    b[23] = 1u8
+    put(mut b, 28, [0x1fu8, 0x90u8])
+    put(mut b, 32, [0x26u8, 0x06u8, 0x47u8])
+    put(mut b, 52, [0x01u8, 0xbbu8])
+    b[56] = 5u8
+    b[60] = 7u8
+    let r = parse_tcp(b, true)[0]
+    assert r.key.local.text() == "[2001:db8::1]:8080"
+    assert r.key.remote.text() == "[2606:4700::]:443"
+    assert r.state == .Established && r.pid == 7
+    let k = stats_row(b, r.at, true)
+    assert k.len() == 52 && k[0] == 5u8 && k[4] == 0x20u8 && k[50] == 0u8
+}
+
+test "a reused address pair gets a new identity" {
+    let e = core.Endpoint { ip: core.Ip.from_v4(1u32), port: 1u32 }
+    let r = TcpRow { key: core.SocketKey { proto: .Tcp, local: e, remote: e }, state: .Established, pid: 4, created: 1, at: 8 }
+    assert identity(r) == identity(r)
+    assert identity(r) != identity(TcpRow { key: r.key, state: r.state, pid: 4, created: 2, at: 8 })
+}
+
+test "interfaces that are down, loopback or filters are left out" {
+    let b = zeros(IF_ROW2)
+    put(mut b, 28, [0x57u8, 0u8, 0xe9u8, 0u8])
+    b[1156] = 1u8
+    b[1208] = 5u8
+    b[1280] = 6u8
+    assert parse_if(b) == .Some(core.Iface { name: "Wé", rx: 5, tx: 6 })
+    b[1152] = 2u8
+    assert parse_if(b) is .None
+    b[1152] = 0u8
+    b[1128] = 24u8
+    assert parse_if(b) is .None
+    b[1128] = 6u8
+    b[1156] = 2u8
+    assert parse_if(b) is .None
+    assert parse_if([]) is .None
+}
+
+test "a time zone gives its city and UTC gives none" {
+    let .Some(s) = zone_spot("India Standard Time") else { assert false; return }
+    assert s.lat > 22.0 && s.lat < 23.0 && s.lon > 88.0 && s.lon < 89.0
+    assert zone_spot("UTC") is .None
+    assert zone_spot("") is .None
+}
+
+test "live Windows tables list this machine's processes and connections" {
+    provide { WinNet } {
+        let r = collect()
+        if std.os.target() == .Windows {
+            assert r.sample.unreadable.is_empty()
+            assert !r.sample.sockets.is_empty()
+            assert !r.sample.owners.is_empty()
+            assert !r.sample.ifaces.is_empty()
+        } else {
+            assert r.sample.sockets.is_empty() && !r.per_conn
+        }
+    }
+}

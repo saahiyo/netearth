@@ -195,7 +195,7 @@ fn summary(s: app.State, snap: app.Snapshot, w: f32, mut v: ui.View<app.Msg>) {
         toggle(mut v, "pick", match s.source { .Some(n) => "Interface: ${n}", .None => "Internet TCP traffic" }, false, .Source)
         say(mut v, "hint", "click to switch", 11.0, MUTED)
     }
-    if !snap.per_conn { say(mut v, "refused", "The system refused per-connection speeds.", 12.0, AMBER) }
+    if !snap.per_conn { say(mut v, "refused", speeds_refused(), 12.0, AMBER) }
     if s.history.len() > 0 {
         let now = s.history[s.history.len() - 1]
         say(mut v, "now", "↓ ${rate_text(.Some(now.0))}   ↑ ${rate_text(.Some(now.1))}", 12.0, INK)
