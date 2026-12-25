@@ -1,18 +1,18 @@
 namespace app
 
-fn snap_with(rates: Vec<core.IfaceRate>, per_conn: bool) -> app.Snapshot {
+fn snap_with(move rates: Vec<core.IfaceRate>, per_conn: bool) -> app.Snapshot {
     app.Snapshot { rows: [], live: 0, has_city: false, has_asn: false, rates, per_conn, at_ns: 0, took_ns: 0, malformed: 0, unreadable: [] }
 }
 
 fn iface(name: str, down_bps: u64) -> core.IfaceRate { core.IfaceRate { name: name.clone(), up_bps: 0, down_bps } }
 
 test "the traffic source steps through interfaces, and survives one disappearing" {
-    let s = State { source: .Some("b") }
-    s.snap = .Some(snap_with([iface("a", 1), iface("b", 2)], true))
+    let s = State { world: globe.World.load(), source: .Some("b") }
+    s.snap = .Some(snap_with(move [iface("a", 1), iface("b", 2)], true))
     assert next_source(s) is .None
-    s.snap = .Some(snap_with([iface("a", 1), iface("b", 2)], false))
+    s.snap = .Some(snap_with(move [iface("a", 1), iface("b", 2)], false))
     assert next_source(s) == .Some("a")
-    s.snap = .Some(snap_with([], false))
+    s.snap = .Some(snap_with(move [], false))
     assert next_source(s) is .None
     assert busiest([]) is .None
     assert busiest([iface("a", 1), iface("b", 2)]) == .Some("b")
