@@ -52,3 +52,12 @@ pub fn Settings.parse(text: str) -> app.Settings {
 pub fn Settings.load(dir: str) -> app.Settings needs { std.sys.Fs } {
     app.Settings.parse(std.sys.Fs.read_text("${dir}/settings") ?? "")
 }
+
+/// False when the file could not be written. The write replaces the file atomically.
+pub fn Settings.save(s: app.Settings, dir: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("${dir}/settings", s.text())?
+        true
+    } catch { _ => false }
+}

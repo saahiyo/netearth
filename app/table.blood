@@ -14,7 +14,8 @@ pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)), pad: ui.Insets.all(16.0) })
     v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
-        globe_panel(s, v.width() - 32.0, v.height() - 300.0, mut v)
+        map_bar(s, mut v)
+        globe_panel(s, v.width() - 32.0, v.height() - 340.0, mut v)
         match s.snap {
             .None => v.text("wait", "Reading connections…", v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
             .Some(snap) => table(snap, mut v)

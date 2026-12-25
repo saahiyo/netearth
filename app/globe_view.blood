@@ -58,76 +58,191 @@ pub fn markers(snap: app.Snapshot) -> Vec<app.Marker> {
     out
 }
 
-/// Everything on the globe, in a `w` by `h` box.
-pub fn globe_tris(world: globe.World, cam: globe.Camera, home: Option<core.Spot>, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
-    let out: Vec<ui.engine.TriInst> = []
-    let cx = w * 0.5
-    let cy = h * 0.5
+/// The active projection, so markers, arcs and picking treat the globe and flat map alike.
+@derive(Copy)
+struct Lens { cam: globe.Camera, view: globe.View, flat: bool, radius: f64, scale: f64, cx: f32, cy: f32 }
+
+fn lens(s: app.State, w: f32, h: f32) -> Lens {
     let radius = globe_radius(w, h)
-    let v = cam.view(radius)
-    disc(cx, cy, v.radius * 1.10, 96, ink(TEAL, 0.10), ink(TEAL, 0.0), mut out)
-    disc(cx, cy, v.radius, 96, ink(0x101A22, 1.0), ink(0x0B1016, 1.0), mut out)
+    Lens { cam: s.cam, view: s.cam.view(radius), flat: s.settings.flat, radius, scale: s.cam.flat_scale(w.to_f64()), cx: w * 0.5, cy: h * 0.5 }
+}
 
-    let land: Vec<globe.Dot> = []
-    world.land(v, cx, cy, 1, mut land)
-    for d in land {
-        let c = ink(MUTED, 0.12 + 0.38 * d.glow)
-        disc(cx + d.x, cy + d.y, 1.5, 4, c, c, mut out)
+/// Where a place lands in the panel, or `.None` when it is behind the globe.
+fn Lens.at(l: Lens, lon: f64, lat: f64) -> Option<(f32, f32)> {
+    if l.flat {
+        let (x, y) = l.cam.flat(l.scale, lon, lat)
+        return .Some((l.cx + x, l.cy + y))
     }
-    let segs: Vec<globe.Seg> = []
-    world.outlines(v, cx, cy, mut segs)
-    for s in segs {
-        let c = ink(0x5B7186, 0.20 + 0.70 * s.glow)
-        ribbon(cx + s.x0, cy + s.y0, cx + s.x1, cy + s.y1, 1.0, c, c, mut out)
-    }
-    for i in 0..96u64 {
-        let a = 0.06544985f32 * i.to_f32()
-        let b = a + 0.06544985f32
-        let r = v.radius
-        ribbon(cx + r * std.f32.cos(a), cy + r * std.f32.sin(a), cx + r * std.f32.cos(b), cy + r * std.f32.sin(b), 1.2, ink(TEAL, 0.35), ink(TEAL, 0.35), mut out)
-    }
+    let q = l.view.project(globe.on_sphere(lon, lat))
+    if q.z <= 0.0 { .None } else { .Some((l.cx + q.x, l.cy + q.y)) }
+}
 
-    if home is .Some(o) {
-        let from = globe.on_sphere(o.lon, o.lat)
-        for m in marks {
-            let arcs: Vec<globe.Seg> = []
-            globe.arc(v, from, globe.on_sphere(m.lon, m.lat), 40, mut arcs)
-            let hue = if m.fresh { AMBER } else { TEAL }
-            for s in arcs {
-                ribbon(cx + s.x0, cy + s.y0, cx + s.x1, cy + s.y1, 1.6, ink(hue, 0.15 + 0.75 * s.glow), ink(hue, 0.15 + 0.75 * s.glow), mut out)
-            }
-        }
-        spot(v, cx, cy, from, 4.0, BLUE, mut out)
+fn Lens.pick(l: Lens, x: f32, y: f32) -> Option<(f64, f64)> {
+    if l.flat { l.cam.flat_pick(l.scale, x - l.cx, y - l.cy) } else { l.cam.pick(l.radius, x - l.cx, y - l.cy) }
+}
+
+/// A cluster ready to draw; `lead` is the marker it sits on.
+struct Pin { x: f32, y: f32, count: u64, places: u64, lead: u64, fresh: bool }
+
+const CLUSTER_GAP: f32 = 18.0
+
+fn pins(l: Lens, marks: [app.Marker]) -> Vec<Pin> {
+    let pts: Vec<(f32, f32)> = []
+    let weights: Vec<u64> = []
+    let from: Vec<u64> = []
+    for i in 0..marks.len() {
+        let .Some(p) = l.at(marks[i].lon, marks[i].lat) else { continue }
+        pts.push(p)
+        weights.push(marks[i].count)
+        from.push(i)
     }
-    for m in marks {
-        let grow = std.f32.sqrt(m.count.to_f32())
-        spot(v, cx, cy, globe.on_sphere(m.lon, m.lat), 3.0 + (if grow > 6.0 { 6.0f32 } else { grow }), if m.fresh { AMBER } else { TEAL }, mut out)
+    let out: Vec<Pin> = []
+    for c in globe.cluster(pts, weights, CLUSTER_GAP) {
+        let fresh = false
+        for m in c.members { if marks[from[m]].fresh { fresh = true } }
+        out.push(Pin { x: c.x, y: c.y, count: c.weight, places: c.members.len(), lead: from[c.members[0]], fresh })
     }
     out
 }
 
-fn spot(v: globe.View, cx: f32, cy: f32, p: globe.Vec3, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {
-    let q = v.project(p)
-    if q.z <= 0.0 { return }
-    disc(cx + q.x, cy + q.y, r * 3.0, 20, ink(hue, 0.45), ink(hue, 0.0), mut out)
-    disc(cx + q.x, cy + q.y, r, 16, ink(hue, 1.0), ink(hue, 0.85), mut out)
+fn pin_radius(count: u64) -> f32 {
+    let r = 3.0 + std.f32.sqrt(count.to_f32())
+    if r > 10.0 { 10.0 } else { r }
+}
+
+fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
+    let land: Vec<globe.Dot> = []
+    let segs: Vec<globe.Seg> = []
+    if l.flat {
+        world.flat_land(l.cam, l.scale, l.cx, l.cy, 1, mut land)
+        world.flat_outlines(l.cam, l.scale, l.cx, l.cy, mut segs)
+    } else {
+        disc(l.cx, l.cy, l.view.radius * 1.10, 96, ink(TEAL, 0.10), ink(TEAL, 0.0), mut out)
+        disc(l.cx, l.cy, l.view.radius, 96, ink(0x101A22, 1.0), ink(0x0B1016, 1.0), mut out)
+        world.land(l.view, l.cx, l.cy, 1, mut land)
+        world.outlines(l.view, l.cx, l.cy, mut segs)
+    }
+    for d in land {
+        let c = ink(MUTED, 0.12 + 0.38 * d.glow)
+        disc(l.cx + d.x, l.cy + d.y, 1.5, 4, c, c, mut out)
+    }
+    for s in segs {
+        let c = ink(0x5B7186, 0.20 + 0.70 * s.glow)
+        ribbon(l.cx + s.x0, l.cy + s.y0, l.cx + s.x1, l.cy + s.y1, 1.0, c, c, mut out)
+    }
+    if l.flat { return }
+    let r = l.view.radius
+    let rim = ink(TEAL, 0.35)
+    for i in 0..96u64 {
+        let a = 0.06544985f32 * i.to_f32()
+        let b = a + 0.06544985f32
+        ribbon(l.cx + r * std.f32.cos(a), l.cy + r * std.f32.sin(a), l.cx + r * std.f32.cos(b), l.cy + r * std.f32.sin(b), 1.2, rim, rim, mut out)
+    }
+}
+
+/// Everything on the map, in a `w` by `h` box.
+pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
+    let out: Vec<ui.engine.TriInst> = []
+    let l = lens(s, w, h)
+    ground(s.world, l, mut out)
+
+    if s.settings.heat {
+        for m in marks {
+            let .Some((x, y)) = l.at(m.lon, m.lat) else { continue }
+            let r = 26.0 + 9.0 * std.f32.sqrt(m.count.to_f32())
+            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(AMBER, 0.42), ink(VIOLET, 0.0), mut out)
+        }
+    }
+
+    if s.home() is .Some(o) {
+        let from = globe.on_sphere(o.lon, o.lat)
+        if !s.settings.heat {
+            for m in marks {
+                let arcs: Vec<globe.Seg> = []
+                if l.flat {
+                    let (ax, ay) = l.cam.flat(l.scale, o.lon, o.lat)
+                    let (bx, by) = l.cam.flat(l.scale, m.lon, m.lat)
+                    globe.flat_arc(ax, ay, bx, by, 40, mut arcs)
+                } else {
+                    globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), 40, mut arcs)
+                }
+                let hue = if m.fresh { AMBER } else { TEAL }
+                for a in arcs {
+                    let c = ink(hue, 0.15 + 0.75 * a.glow)
+                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 1.6, c, c, mut out)
+                }
+            }
+        }
+        if l.at(o.lon, o.lat) is .Some(p) { dot_at(p.0, p.1, 4.0, BLUE, mut out) }
+    }
+    for p in pins(l, marks) { dot_at(p.x, p.y, pin_radius(p.count), if p.fresh { AMBER } else { TEAL }, mut out) }
+    if s.selected is .Some(q) {
+        if l.at(q.0, q.1) is .Some(p) {
+            for i in 0..32u64 {
+                let a = 0.19634954f32 * i.to_f32()
+                let b = a + 0.19634954f32
+                let c = ink(INK, 0.9)
+                ribbon(p.0 + 15.0 * std.f32.cos(a), p.1 + 15.0 * std.f32.sin(a), p.0 + 15.0 * std.f32.cos(b), p.1 + 15.0 * std.f32.sin(b), 1.2, c, c, mut out)
+            }
+        }
+    }
+    out
+}
+
+fn dot_at(x: f32, y: f32, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {
+    disc(x, y, r * 3.0, 20, ink(hue, 0.45), ink(hue, 0.0), mut out)
+    disc(x, y, r, 16, ink(hue, 1.0), ink(hue, 0.85), mut out)
 }
 
 /// The unzoomed globe radius that leaves room for arcs.
 pub fn globe_radius(w: f32, h: f32) -> f64 { ((if w < h { w } else { h }) * 0.42).to_f64() }
 
+/// The place of the pin under the pointer.
+fn hit(l: Lens, marks: [app.Marker], x: f32, y: f32) -> Option<(f64, f64)> {
+    for p in pins(l, marks) {
+        let r = pin_radius(p.count) + 6.0
+        let dx = p.x - x
+        let dy = p.y - y
+        if dx * dx + dy * dy <= r * r { return .Some((marks[p.lead].lon, marks[p.lead].lat)) }
+    }
+    .None
+}
+
 pub fn globe_panel(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let none: Vec<app.Marker> = []
     let marks = match s.snap { .Some(snap) => markers(snap), .None => none }
+    let l = lens(s, w, h)
     v.col("globe", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        v.tris(globe_tris(s.world, s.cam, s.home, marks, w, h))
+        v.tris(map_tris(s, marks, w, h))
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, .. } => .Send(.Grab { x: e.x, y: e.y })
-        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: globe_radius(w, h) }) } else { .Pass }
-        .Up { .. } => .Send(.Drop)
+        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: if l.flat { l.scale } else { l.radius } }) } else { .Pass }
+        .Up { .. } => .Send(.Pick { spot: l.pick(e.x, e.y), hit: hit(l, marks, e.x, e.y) })
         .Cancel => .Send(.Drop)
         .Wheel { dy, .. } => .Send(.Zoom { by: if dy < 0.0 { 1.12 } else { 0.893 } })
         _ => .Pass
     } }
+}
+
+/// Map controls and what the map is showing.
+pub fn map_bar(s: app.State, mut v: ui.View<app.Msg>) {
+    v.row("mapbar", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        toggle(mut v, "flat", if s.settings.flat { "Globe" } else { "Flat map" }, false, .ToggleFlat)
+        toggle(mut v, "heat", "Heatmap", s.settings.heat, .ToggleHeat)
+        toggle(mut v, "reset", "Reset view", false, .ResetView)
+        toggle(mut v, "home", if s.placing { "Click the map…" } else { "Set my location" }, s.placing, .PlaceHome)
+        let note = if s.save_failed { "Could not save settings." }
+            else if s.home() is .None { "Set your location to draw arcs. Locations are approximate." }
+            else { "Locations are approximate. Arcs connect places; they are not network routes." }
+        v.text("note", note, v.style(ui.Style { color: .Some(rgb(if s.save_failed { AMBER } else { MUTED })), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+    }
+}
+
+fn toggle(mut v: ui.View<app.Msg>, key: str, label: str, on: bool, move msg: app.Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(rgb(if on { 0x173A39 } else { 0x161D26 })), hover_bg: .Some(rgb(LINE)), border: .Some(rgb(if on { TEAL } else { LINE })), border_w: 1.0
+        radius: 6.0, pad: ui.Insets.xy(12.0, 6.0), color: .Some(rgb(INK)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+    })
+    v.button_styled(key, label, st, move msg)
 }
