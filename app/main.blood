@@ -366,7 +366,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
             s.moved = false
             // Holding still before letting go leaves the globe where it is.
             if s.settings.reduce_motion || s.now_ns - s.turned_ns > 60_000_000 { s.glide.stop() }
-            if was_drag { return }
+            if was_drag || s.immersed { return }
             if s.placing {
                 if spot is .Some(p) {
                     s.settings.home = .Some(core.Spot { lon: p.0, lat: p.1 })
@@ -414,7 +414,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
             s.immersed = !s.immersed
             s.stirred_ns = s.now_ns
             s.covered = false
-            if s.immersed { s.screen = .Overview; s.show_closed = false; s.drawer = false; s.placing = false; rewind(mut s); reorder(mut s) }
+            if s.immersed { s.screen = .Overview; s.show_closed = false; s.drawer = false; s.placing = false; s.selected = .None; s.row = .None; rewind(mut s); reorder(mut s) }
         }
         .Stir => s.stirred_ns = s.now_ns
         .TogglePerf => { s.settings.perf = !s.settings.perf; s.dirty = true }
