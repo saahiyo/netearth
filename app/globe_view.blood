@@ -35,6 +35,25 @@ fn hairline(x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: ui.Color, mut out: Ve
     out.push(ui.engine.tri_inst(x0, y0, x1 + ox, y1 + oy, x0 + ox, y0 + oy, c, z, z, 1.0, ui.engine.NO_CLIP, SHARP))
 }
 
+/// The drawn part of an arc with touching pieces joined in pairs, for its soft glow. Pieces on
+/// either side of a stretch hidden behind the globe stay apart.
+pub fn haze_spans(arcs: [globe.Seg], grown: f32) -> Vec<globe.Seg> {
+    let out: Vec<globe.Seg> = []
+    let i: u64 = 0
+    while i < arcs.len() && arcs[i].glow <= grown {
+        let a = arcs[i]
+        i += 1
+        if i < arcs.len() && arcs[i].glow <= grown && arcs[i].x0 == a.x1 && arcs[i].y0 == a.y1 {
+            let b = arcs[i]
+            out.push(globe.Seg { x0: a.x0, y0: a.y0, x1: b.x1, y1: b.y1, glow: b.glow })
+            i += 1
+        } else {
+            out.push(a)
+        }
+    }
+    out
+}
+
 /// A disc that fades from `mid` to `rim`.
 fn disc(x: f32, y: f32, r: f32, sides: u64, mid: ui.Color, rim: ui.Color, mut out: Vec<ui.engine.TriInst>) {
     let step = 6.2831853f32 / sides.to_f32()
@@ -259,15 +278,15 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
                 let picked = chosen == .Some(place_key(m.lon, m.lat))
                 let hue = if m.fresh || picked { GLOW } else { ACCENT }
                 let grown = s.growth(m)
-                for i in 0..arcs.len() {
-                    let a = arcs[i]
+                for a in haze_spans(arcs, grown) {
+                    let haze = ink(ACCENT, 0.10 + 0.24 * std.f32.abs(a.glow - 0.5))
+                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
+                }
+                for a in arcs {
                     if a.glow > grown { continue }
                     // Brightest at both ends, as if lit by the cities.
                     let k = std.f32.abs(a.glow - 0.5) * 2.0
                     let core = ink(hue, 0.45 + 0.5 * k * k)
-                    let haze = ink(ACCENT, 0.10 + 0.12 * k)
-                    // The haze is soft enough to follow every other step.
-                    if i % 2 == 1 { ribbon(l.cx + arcs[i - 1].x0, l.cy + arcs[i - 1].y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out) }
                     ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, if picked { 1.8f32 } else { 1.1f32 }, core, core, mut out)
                 }
             }

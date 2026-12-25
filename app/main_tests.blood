@@ -35,3 +35,13 @@ test "the adapter carrying the most traffic is listed first" {
     busiest_first(mut v)
     assert v[0].name == "wifi" && v[1].name == "vpn" && v[2].name == "idle"
 }
+
+fn seg(x0: f32, x1: f32, glow: f32) -> globe.Seg { globe.Seg { x0, y0: 0.0, x1, y1: 0.0, glow } }
+
+test "an arc's glow does not cross the part hidden behind the globe" {
+    // Hidden from 3 to 7.
+    let spans = haze_spans([seg(0.0, 1.0, 0.1), seg(1.0, 2.0, 0.2), seg(2.0, 3.0, 0.3), seg(7.0, 8.0, 0.8), seg(8.0, 9.0, 0.9)], 1.0)
+    assert spans.len() == 3
+    assert spans[0].x1 == 2.0 && spans[1].x1 == 3.0 && spans[2].x0 == 7.0 && spans[2].x1 == 9.0
+    assert haze_spans([seg(0.0, 1.0, 0.1), seg(1.0, 2.0, 0.2)], 0.15).len() == 1
+}
