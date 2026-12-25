@@ -36,7 +36,7 @@ You need:
 
 Then run `./install.sh`. It builds the app into `~/.local/bin`, adds a menu entry, and downloads the location data.
 
-If this month's location files are not out yet, use `-Month YYYY-MM` on Windows or `DBIP_MONTH=YYYY-MM` on Linux. To skip them, use `-NoData` or `--no-data`.
+The installers use last month's location files when this month's are not out yet. To choose a month, use `-Month YYYY-MM` on Windows or `DBIP_MONTH=YYYY-MM` on Linux. To skip the files, use `-NoData` or `--no-data`.
 
 ## Good to know
 

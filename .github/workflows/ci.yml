@@ -43,7 +43,10 @@ jobs:
         run: tools/ci/check-windows.ps1 -Probe .\probe.exe
       - name: Install
         shell: powershell
-        run: .\install.ps1
+        # The first month never exists, so this also checks the fallback to an earlier one.
+        run: |
+          $now = (Get-Date).ToUniversalTime()
+          .\install.ps1 -Month '2099-01', $now.ToString('yyyy-MM'), $now.AddMonths(-1).ToString('yyyy-MM')
       - name: Open the window
         shell: pwsh
         run: tools/ci/window-windows.ps1 -Exe "$env:LOCALAPPDATA\Programs\NetEarth\netearth.exe" -Out screen.png
