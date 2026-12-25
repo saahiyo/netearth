@@ -53,5 +53,5 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 - Map checked in a live window with real traffic and real mouse input: drag, zoom, arcs, flat map, heatmap, and setting a home location that persists. Marker selection is written but not yet checked.
 - Home comes from the time zone's city in `zone1970.tab`, or from a click on the map. Zones such as `Etc/UTC` name no place, so arcs wait for the user. No outside service is asked.
 - `Runner` input: `on_input` must follow the closed container it applies to.
-- Full layout checked in a live window: search, sort, live/closed switch, pause, sidebar toggle, row and marker selection, wheel scrolling, CSV and JSON export (both files parsed back in Python). Not yet checked live: Connections, Countries and Networks screens, and window resizing.
+- Full layout checked in a live window: search, sort, live/closed switch, pause, sidebar toggle, row and marker selection, wheel scrolling, CSV and JSON export (both files parsed back in Python). All screens, narrow windows and the missing-database state were checked too.
 - `str.push_byte` refuses bytes at or above 128. Use `std.text.lower` and `replace` on text that may hold names.
