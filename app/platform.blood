@@ -7,15 +7,26 @@ pub struct Reading {
     pub per_conn: bool
 }
 
+/// By lifetime bytes, so the adapter in use leads and the order stays put.
+pub fn busiest_first(mut v: Vec<core.Iface>) {
+    for i in 1..v.len() {
+        let j = i
+        while j > 0 && v[j].rx + v[j].tx > v[j - 1].rx + v[j - 1].tx { v.swap(j, j - 1); j -= 1 }
+    }
+}
+
 pub fn read_system() -> app.Reading needs { std.sys.Fs, std.os.Libc, winnet.WinNet } {
     if std.os.target() == .Windows {
         let r = winnet.collect()
-        return app.Reading { per_conn: r.per_conn, sample: r.sample }
+        let sample = r.sample
+        busiest_first(mut sample.ifaces)
+        return app.Reading { per_conn: r.per_conn, sample }
     }
     let s = core.collect_linux()
     let counters = tcpdiag.query()
     let per_conn = counters is .Some(_)
     for c in counters ?? [] { s.traffic.insert(c.inode, core.Traffic { sent: c.sent, received: c.received }) }
+    busiest_first(mut s.ifaces)
     app.Reading { sample: s, per_conn }
 }
 
