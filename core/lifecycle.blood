@@ -16,6 +16,10 @@ pub struct Conn {
     pub phase: core.Phase
     /// Present in the first sample, so its real age is at least the shown duration.
     pub preexisting: bool
+    pub traffic: Option<core.Traffic>
+    /// Bytes per second since the previous sample; `.None` when not measured.
+    pub up_bps: Option<u64>
+    pub down_bps: Option<u64>
 }
 
 pub struct Tracker {
@@ -42,6 +46,33 @@ priv fn drop_oldest(mut v: Vec<core.Conn>, keep: u64) {
     v = move kept
 }
 
+/// `.None` when time did not advance or the counter went backwards.
+pub fn rate(was: u64, is_now: u64, elapsed_ns: u64) -> Option<u64> {
+    if elapsed_ns < 1000 || is_now < was { return .None }
+    .Some((is_now - was) * 1_000_000 / (elapsed_ns / 1000))
+}
+
+@derive(Eq, Show)
+pub struct IfaceRate {
+    pub name: str
+    pub up_bps: u64
+    pub down_bps: u64
+}
+
+/// Rates for interfaces present in both samples whose counters did not reset.
+pub fn iface_rates(old: [core.Iface], new: [core.Iface], elapsed_ns: u64) -> Vec<core.IfaceRate> {
+    let out: Vec<core.IfaceRate> = []
+    for n in new {
+        for o in old {
+            if o.name != n.name { continue }
+            let .Some(up_bps) = rate(o.tx, n.tx, elapsed_ns) else { continue }
+            let .Some(down_bps) = rate(o.rx, n.rx, elapsed_ns) else { continue }
+            out.push(core.IfaceRate { name: n.name.clone(), up_bps, down_bps })
+        }
+    }
+    out
+}
+
 /// The key includes the inode, so a reused address pair is a new connection. A row whose inode
 /// dropped to 0 while closing continues the connection it came from.
 pub fn Tracker.observe(mut t: core.Tracker, s: core.Sample, now_ns: u64) {
@@ -60,9 +91,21 @@ pub fn Tracker.observe(mut t: core.Tracker, s: core.Sample, now_ns: u64) {
             n.last_ns = now_ns
             n.phase = if !n.preexisting && now_ns - n.first_ns < t.new_for_ns { .New } else { .Active }
             if n.process is .None { n.process = s.owners.lookup(n.inode) }
+            let now_traffic = s.traffic.lookup(n.inode)
+            n.up_bps = .None
+            n.down_bps = .None
+            if n.traffic is .Some(was) {
+                if now_traffic is .Some(is_now) {
+                    n.up_bps = rate(was.sent, is_now.sent, now_ns - c.last_ns)
+                    n.down_bps = rate(was.received, is_now.received, now_ns - c.last_ns)
+                }
+            }
+            if now_traffic is .Some(_) { n.traffic = now_traffic }
             next.push(move n)
         } else {
             n.phase = .Closed
+            n.up_bps = .None
+            n.down_bps = .None
             t.closed.push(move n)
         }
     }
@@ -80,6 +123,9 @@ pub fn Tracker.observe(mut t: core.Tracker, s: core.Sample, now_ns: u64) {
             last_ns: now_ns
             phase: if t.samples == 0 { .Active } else { .New }
             preexisting: t.samples == 0
+            traffic: s.traffic.lookup(sock.inode)
+            up_bps: .None
+            down_bps: .None
         })
         t.next_id += 1
     }

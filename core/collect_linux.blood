@@ -8,10 +8,19 @@ pub struct Process {
     pub name: str
 }
 
+/// Lifetime totals for one TCP connection.
+@derive(Copy, Eq, Show)
+pub struct Traffic {
+    pub sent: u64
+    pub received: u64
+}
+
 pub struct Sample {
     pub sockets: Vec<core.Socket>
     pub owners: Map<u64, core.Process>
     pub ifaces: Vec<core.Iface>
+    /// By socket inode; empty when the kernel does not report per-connection bytes.
+    pub traffic: Map<u64, core.Traffic>
     pub malformed: u64
     /// Socket tables that could not be read, such as `tcp6` on a kernel without IPv6.
     pub unreadable: Vec<str>
@@ -44,7 +53,7 @@ priv fn socket_owners() -> Map<u64, core.Process> needs { std.sys.Fs } {
 }
 
 pub fn collect_linux() -> core.Sample needs { std.sys.Fs } {
-    let s = core.Sample { sockets: [], owners: socket_owners(), ifaces: [], malformed: 0, unreadable: [] }
+    let s = core.Sample { sockets: [], owners: socket_owners(), ifaces: [], traffic: Map.new(), malformed: 0, unreadable: [] }
     for table in ["tcp", "tcp6", "udp", "udp6"] {
         let text = std.sys.Fs.read_text("/proc/net/${table}") ?? ""
         if text.is_empty() {

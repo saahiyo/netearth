@@ -9,7 +9,7 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 | TCP/UDP sockets, IPv4/IPv6 | Works, compared with `ss` | `/proc/net/{tcp,tcp6,udp,udp6}` via `std.sys.Fs` |
 | Process name and PID | Works for the user's own processes; others need privileges | `/proc/PID/fd` socket inodes; shown as "unavailable" otherwise |
 | Interface throughput | Counters readable | `/proc/net/dev` deltas |
-| Per-connection TCP bytes | Not prototyped | Try `NETLINK_SOCK_DIAG` through Blood FFI; fall back to interface scope |
+| Per-connection TCP bytes | Works, matches `ss` | `NETLINK_SOCK_DIAG` through `std.os.Libc`; interface scope if the kernel refuses |
 | Native window and text | `ui.smoke` builds and renders offscreen; live window not tested yet | `pkg/ui`, `pkg/ui/app` |
 | GPU drawing | Works through Vulkan (software driver on the dev VM) | `View.tris` (Gouraud triangles), `View.canvas` (strokes) |
 | Custom shaders | No hook in `pkg/ui`; `pkg/gpu` has no hardware backend | Globe geometry is projected in Blood and drawn as GPU triangles |
@@ -20,6 +20,7 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 ## Packages
 
 - `core`: model, `/proc` parser and Linux collector, lifecycle, metrics, MMDB reader, address classes, export, settings. No network capability, so the compiler enforces "never sends history anywhere".
+- `tcpdiag`: kernel TCP byte counters. The only package that opens a socket, and only to the local kernel.
 - `globe`: mesh, camera, projection, clipping, arcs, clustering. Pure.
 - `app`: window, screens, collector thread. The only `ui` user.
 - `tools/worldgen`: converts Natural Earth GeoJSON into the compact mesh in `assets/`.
@@ -45,4 +46,4 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 - Live X11 window on `:0`: opens and is mapped at 1440x900 with the vendored `ui`.
 - Collector thread with a bounded channel: works. The collector uses about 1% of one core at 1 Hz on the dev VM.
 - `ui` quads are expensive per pixel on software Vulkan: at 1440x900 a frame with a full-window fill and a panel took about 0.5 s of CPU, and close to none without them. Large fills should use `View.tris`; not measured on a real GPU.
-- Not yet proven: netlink byte counters.
+- Per-connection TCP bytes work without privileges through `NETLINK_SOCK_DIAG` (`tcpdiag`), and matched `ss` exactly on a live socket. UDP has no such counters, so UDP rows show no rate.

@@ -1,0 +1,68 @@
+/// Wire format of `inet_diag` dumps (linux/inet_diag.h, linux/tcp.h).
+namespace tcpdiag
+
+@derive(Copy, Eq, Show)
+pub struct Counters {
+    pub inode: u64
+    /// Bytes the peer has acknowledged.
+    pub sent: u64
+    pub received: u64
+}
+
+priv const HDR: u64 = 16
+priv const MSG: u64 = 72
+priv const INFO: u32 = 2
+priv const NLMSG_ERROR: u32 = 2
+priv const NLMSG_DONE: u32 = 3
+priv const BY_FAMILY: u32 = 20
+
+priv fn le(b: [u8], at: u64, n: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..n { out |= b[at + i].to_u64() << (i * 8) }
+    out
+}
+
+/// A dump request for every TCP socket of `family`, asking for `tcp_info`.
+pub fn request(family: u8) -> Vec<u8> {
+    let r: Vec<u8> = []
+    for _ in 0..72u64 { r.push(0u8) }
+    r[0] = 72u8
+    r[4] = 20u8
+    r[6] = 1u8
+    r[7] = 3u8
+    r[16] = family
+    r[17] = 6u8
+    r[18] = 2u8
+    for i in 20..24u64 { r[i] = 0xffu8 }
+    r
+}
+
+@derive(Copy, Eq, Show)
+pub enum Progress { More, Done, Failed }
+
+/// Reads one datagram of a dump. Truncated records are skipped rather than read past the end.
+pub fn parse(b: [u8], mut out: Vec<tcpdiag.Counters>) -> tcpdiag.Progress {
+    let at: u64 = 0
+    while at + HDR <= b.len() {
+        let n = le(b, at, 4)
+        let kind = le(b, at + 4, 2).to_u32()
+        if n < HDR || at + n > b.len() { return .Failed }
+        if kind == NLMSG_DONE { return .Done }
+        if kind == NLMSG_ERROR { return .Failed }
+        if kind == BY_FAMILY && n >= HDR + MSG {
+            let inode = le(b, at + HDR + 68, 4)
+            let p = at + HDR + MSG
+            let end = at + n
+            while p + 4 <= end {
+                let len = le(b, p, 2)
+                if len < 4 || p + len > end { break }
+                if le(b, p + 2, 2).to_u32() == INFO && len >= 4 + 136 && inode != 0 {
+                    out.push(tcpdiag.Counters { inode, sent: le(b, p + 4 + 120, 8), received: le(b, p + 4 + 128, 8) })
+                }
+                p += (len + 3) & ~3u64
+            }
+        }
+        at += (n + 3) & ~3u64
+    }
+    .More
+}

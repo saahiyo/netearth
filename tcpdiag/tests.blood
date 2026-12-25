@@ -1,0 +1,16 @@
+namespace tcpdiag
+
+test "a live dump returns counters" {
+    provide { std.os.Libc } {
+        let r = query()
+        assert r is .Some(_)
+    }
+}
+
+test "truncated and foreign datagrams never read past the end" {
+    let out: Vec<tcpdiag.Counters> = []
+    let b = request(2u8)
+    assert parse(b[..20], mut out) == Progress.Failed
+    assert parse(b, mut out) == Progress.More
+    assert out.len() == 0
+}
