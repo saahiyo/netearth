@@ -30,7 +30,7 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>) -> u8 needs { ui.WindowHost }
         mut s
         { _s, mut sh =>
             sh.window(ui.app.MAIN, "NetEarth", 1440.0, 900.0)
-            sh.every("drain", std.time.Duration { ns: 250_000_000 }, .Tick)
+            sh.every("drain", std.time.Duration { ns: 1_000_000_000 }, .Tick)
         }
         { _id, s, mut v => draw(s, mut v) }
         { mut s, move _msg, mut _c =>
