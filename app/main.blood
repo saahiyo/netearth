@@ -331,7 +331,11 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
             if to is .Some(p) { aim(mut s, p.0, p.1) }
         }
         .ToggleTable => s.drawer = !s.drawer
-        .ToggleMotion => { s.settings.reduce_motion = !s.settings.reduce_motion; s.dirty = true }
+        .ToggleMotion => {
+            s.settings.reduce_motion = !s.settings.reduce_motion
+            s.dirty = true
+            if s.settings.reduce_motion { s.cam = s.glide.finish(s.cam, s.settings.flat); s.top = s.goal }
+        }
         .ClearHome => { s.settings.home = .None; s.dirty = true }
         .Source => { s.source = next_source(s); s.history = [] }
         .Frame => step(mut s)
@@ -358,7 +362,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
             s.glide.flight = .None
             s.glide.anchor = about
             s.glide.zoom = if to == s.cam.zoom { .None } else { .Some(to) }
-            if s.settings.reduce_motion && s.glide.zoom is .Some(_) { s.cam = s.glide.step(s.cam, 10.0, s.settings.flat) }
+            if s.settings.reduce_motion && s.glide.zoom is .Some(_) { s.cam = s.glide.finish(s.cam, s.settings.flat) }
         }
     }
 }
