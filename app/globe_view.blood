@@ -177,7 +177,7 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
     let out: Vec<ui.engine.TriInst> = []
     let l = lens(s, w, h)
     // Fewer land dots while frames are slow.
-    ground(s.world, l, if s.animating() && s.frame_ns > 40_000_000 { 3 } else { 1 }, mut out)
+    ground(s.world, l, if s.animating() && s.frame_ns > 60_000_000 { 3 } else { 1 }, mut out)
 
     if s.settings.heat {
         for m in marks {

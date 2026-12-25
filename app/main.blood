@@ -226,7 +226,11 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
         { s, mut sh =>
             sh.window(ui.app.MAIN, "NetEarth", 1440.0, 900.0)
             sh.every("drain", std.time.Duration { ns: 1_000_000_000 }, .Tick)
-            if s.animating() { sh.every("frame", std.time.Duration { ns: 16_000_000 }, .Frame) }
+            if s.animating() {
+                // Pulses look the same at half the rate and run often on a busy computer.
+                let ns: i64 = if s.flight is .Some(_) { 16_000_000 } else { 33_000_000 }
+                sh.every("frame", std.time.Duration { ns }, .Frame)
+            }
         }
         { _id, s, mut v => draw(s, mut v) }
         { mut s, move m, mut _c => update(mut s, m, ch) }

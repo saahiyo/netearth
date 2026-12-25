@@ -110,8 +110,8 @@ fn group_screen(s: app.State, title: str, key: fn(app.Row) -> str, w: f32, h: f3
             v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
                 cell(mut v, "name", g.name, w - 380.0, INK)
                 cell(mut v, "count", if g.count == 1 { "1 connection" } else { "${g.count} connections" }, 120.0, MUTED)
-                cell(mut v, "down", "↓ ${rate_text(.Some(g.down_bps))}", 100.0, INK)
-                cell(mut v, "up", "↑ ${rate_text(.Some(g.up_bps))}", 100.0, INK)
+                cell(mut v, "down", "↓ ${rate_text(g.down_bps)}", 100.0, INK)
+                cell(mut v, "up", "↑ ${rate_text(g.up_bps)}", 100.0, INK)
             }
         }
     }
@@ -203,6 +203,8 @@ fn summary(s: app.State, snap: app.Snapshot, w: f32, mut v: ui.View<app.Msg>) {
     v.col("chart", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 64.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.tris(chart(s.history, w, 64.0)) }
     say(mut v, "scope", if s.source is .None { "Sum of live connections, last 2 minutes. No UDP." } else { "Everything on this interface, last 2 minutes." }, 11.0, MUTED)
     ranked(mut v, "countries", "Top countries (approximate)", group(live_rows(snap), { r => r.country.clone() }))
+    if !snap.has_city { say(mut v, "nocity", "Location database not installed.", 12.0, AMBER) }
+    else { say(mut v, "credit", "IP geolocation by DB-IP (db-ip.com), CC BY 4.0", 11.0, MUTED) }
     ranked(mut v, "apps", "Most active applications", group(live_rows(snap), { r => r.process.clone() }))
     say(mut v, "events", "Recent events", 14.0, INK)
     events(snap, mut v)
@@ -212,8 +214,6 @@ fn summary(s: app.State, snap: app.Snapshot, w: f32, mut v: ui.View<app.Msg>) {
         let r = snap.rates[i]
         say(mut v, "if${i}", "${r.name}   ↓ ${rate_text(.Some(r.down_bps))}   ↑ ${rate_text(.Some(r.up_bps))}", 12.0, MUTED)
     }
-    if !snap.has_city { say(mut v, "nocity", "Location database not installed.", 12.0, AMBER) }
-    else { say(mut v, "credit", "IP geolocation by DB-IP (db-ip.com), CC BY 4.0", 11.0, MUTED) }
 }
 
 /// The newest openings, then the newest closings.

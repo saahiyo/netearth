@@ -29,3 +29,9 @@ test "the busiest map fits the 131072 triangles Direct3D draws" {
         assert n < 131072 && n > 4096
     }
 }
+
+test "the adapter carrying the most traffic is listed first" {
+    let v = [core.Iface { name: "idle", rx: 0, tx: 0 }, core.Iface { name: "wifi", rx: 9, tx: 1 }, core.Iface { name: "vpn", rx: 2, tx: 2 }].to_vec()
+    busiest_first(mut v)
+    assert v[0].name == "wifi" && v[1].name == "vpn" && v[2].name == "idle"
+}
