@@ -1,0 +1,51 @@
+/// The live connection table.
+namespace app
+
+pub const INK: u32 = 0xE8EDF4
+pub const MUTED: u32 = 0x8794A6
+pub const BG: u32 = 0x090C10
+pub const PANEL: u32 = 0x10151C
+pub const LINE: u32 = 0x242D38
+pub const TEAL: u32 = 0x38D9C5
+pub const AMBER: u32 = 0xF5B942
+
+pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(rgb(BG)), pad: ui.Insets.all(16.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+        match s.snap {
+            .None => v.text("wait", "Reading connections…", v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+            .Some(snap) => table(snap, mut v)
+        }
+    }
+}
+
+fn cell(mut v: ui.View<app.Msg>, key: str, text: str, w: f32, ink: u32) {
+    let st = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_trim: .None })
+    v.text_box(key, text, .Fixed { pt: w }, .Fixed { pt: 16.0 }, st)
+}
+
+fn table(snap: app.Snapshot, mut v: ui.View<app.Msg>) {
+    let title = v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
+    v.text("title", "${snap.live.len()} live connections, ${snap.closed.len()} recently closed", title)
+    let panel = v.style(ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 8.0, clip_children: true })
+    v.scroll("rows", ui.Box { h: .Fill, style: panel }) { mut v =>
+        for i in 0..snap.live.len() {
+            let c = snap.live[i]
+            let row = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })
+            v.row_ix(c.id, ui.Box { h: .Fixed { pt: 32.0 }, gap: 12.0, align: .Center, style: row }) { mut v =>
+                match c.process {
+                    .Some(p) => cell(mut v, "proc", "${p.name} (${p.pid})", 200.0, INK)
+                    .None => cell(mut v, "proc", "unavailable", 200.0, MUTED)
+                }
+                cell(mut v, "proto", if c.key.proto is .Tcp { "TCP" } else { "UDP" }, 40.0, MUTED)
+                cell(mut v, "remote", c.key.remote.text(), 340.0, INK)
+                cell(mut v, "local", c.key.local.text(), 340.0, MUTED)
+                cell(mut v, "state", c.state.label(), 130.0, if c.phase is .New { AMBER } else { TEAL })
+                let age = (c.last_ns - c.first_ns) / 1_000_000_000
+                cell(mut v, "age", if c.preexisting { "≥ ${age}s" } else { "${age}s" }, 80.0, MUTED)
+            }
+        }
+    }
+}
