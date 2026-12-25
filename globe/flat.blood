@@ -1,0 +1,61 @@
+/// The flat map: an equirectangular projection centred on the camera.
+namespace globe
+
+/// Points per degree for a `w`-wide view: the whole world fits at zoom 1.
+pub fn Camera.flat_scale(c: globe.Camera, w: f64) -> f64 { w / 360.0 * c.zoom }
+
+/// Position in points from the view's centre, on the copy of the world nearest the camera.
+pub fn Camera.flat(c: globe.Camera, scale: f64, lon: f64, lat: f64) -> (f32, f32) {
+    ((wrap(lon - c.lon) * scale).to_f32(), ((c.lat - lat) * scale).to_f32())
+}
+
+pub fn Camera.flat_pick(c: globe.Camera, scale: f64, x: f32, y: f32) -> Option<(f64, f64)> {
+    let dx = x.to_f64() / scale
+    let lat = c.lat - y.to_f64() / scale
+    if dx > 180.0 || dx < -180.0 || lat > 90.0 || lat < -90.0 { return .None }
+    .Some((wrap(c.lon + dx), lat))
+}
+
+pub fn Camera.flat_drag(c: globe.Camera, dx: f64, dy: f64, scale: f64) -> globe.Camera {
+    globe.Camera { lon: wrap(c.lon - dx / scale), lat: clamp(c.lat + dy / scale, -85.0, 85.0), zoom: c.zoom }
+}
+
+pub fn World.flat_outlines(w: globe.World, c: globe.Camera, scale: f64, hw: f32, hh: f32, mut out: Vec<globe.Seg>) {
+    let half = (180.0 * scale).to_f32()
+    for l in 1..w.starts.len() {
+        for k in w.starts[l - 1] + 1..w.starts[l] {
+            let (ax, ay) = c.flat(scale, w.degrees[k - 1].0, w.degrees[k - 1].1)
+            let (bx, by) = c.flat(scale, w.degrees[k].0, w.degrees[k].1)
+            // Split by the seam opposite the camera.
+            if std.f32.abs(ax - bx) > half { continue }
+            if !within(ax, ay, hw, hh) && !within(bx, by, hw, hh) { continue }
+            out.push(globe.Seg { x0: ax, y0: ay, x1: bx, y1: by, glow: 0.6 })
+        }
+    }
+}
+
+pub fn World.flat_land(w: globe.World, c: globe.Camera, scale: f64, hw: f32, hh: f32, stride: u64, mut out: Vec<globe.Dot>) {
+    let i: u64 = 0
+    while i < w.dot_degrees.len() {
+        let (x, y) = c.flat(scale, w.dot_degrees[i].0, w.dot_degrees[i].1)
+        if within(x, y, hw, hh) { out.push(globe.Dot { x, y, glow: 0.6 }) }
+        i += if stride == 0 { 1 } else { stride }
+    }
+}
+
+/// A raised curve between two places, going whichever way round is shorter on screen.
+pub fn flat_arc(ax: f32, ay: f32, bx: f32, by: f32, steps: u64, mut out: Vec<globe.Seg>) {
+    if steps == 0 { return }
+    let mx = (ax + bx) * 0.5
+    let my = (ay + by) * 0.5 - std.f32.abs(bx - ax) * 0.22
+    let (x, y) = (ax, ay)
+    for i in 1..steps + 1 {
+        let t = i.to_f32() / steps.to_f32()
+        let u = 1.0 - t
+        let nx = u * u * ax + 2.0 * u * t * mx + t * t * bx
+        let ny = u * u * ay + 2.0 * u * t * my + t * t * by
+        out.push(globe.Seg { x0: x, y0: y, x1: nx, y1: ny, glow: t })
+        x = nx
+        y = ny
+    }
+}

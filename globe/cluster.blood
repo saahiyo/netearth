@@ -1,0 +1,35 @@
+namespace globe
+
+/// Markers drawn as one because they would overlap. `members` index the input.
+pub struct Cluster { pub x: f32, pub y: f32, pub weight: u64, pub members: Vec<u64> }
+
+/// Groups screen points closer than `gap`. Heavier points claim their neighbours first, so a
+/// cluster sits on its busiest place.
+pub fn cluster(points: [(f32, f32)], weights: [u64], gap: f32) -> Vec<globe.Cluster> {
+    let order: Vec<u64> = []
+    for i in 0..points.len() { order.push(i) }
+    for i in 1..order.len() {
+        let j = i
+        while j > 0 && weights[order[j]] > weights[order[j - 1]] {
+            let t = order[j]
+            order[j] = order[j - 1]
+            order[j - 1] = t
+            j -= 1
+        }
+    }
+    let out: Vec<globe.Cluster> = []
+    for i in order {
+        let (x, y) = points[i]
+        let into: Option<u64> = .None
+        for k in 0..out.len() {
+            let dx = out[k].x - x
+            let dy = out[k].y - y
+            if dx * dx + dy * dy < gap * gap { into = .Some(k); break }
+        }
+        match into {
+            .Some(k) => { out[k].weight += weights[i]; out[k].members.push(i) }
+            .None => out.push(globe.Cluster { x, y, weight: weights[i], members: [i] })
+        }
+    }
+    out
+}

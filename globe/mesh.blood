@@ -12,24 +12,30 @@ pub struct World {
     points: Vec<globe.Vec3>
     starts: Vec<u64>
     dots: Vec<globe.Vec3>
+    degrees: Vec<(f64, f64)>
+    dot_degrees: Vec<(f64, f64)>
 }
 
 pub fn World.load() -> globe.World {
     let points: Vec<globe.Vec3> = []
+    let degrees: Vec<(f64, f64)> = []
+    let dot_degrees: Vec<(f64, f64)> = []
     let starts: Vec<u64> = [0]
     let i: u64 = 0
     while i < OUTLINES.len() {
         if OUTLINES.byte(i) == ' ' { starts.push(points.len()); i += 1; continue }
         let (lon, lat) = take(OUTLINES, i)
         points.push(on_sphere(lon, lat))
+        degrees.push((lon, lat))
         i += 4
     }
     let dots: Vec<globe.Vec3> = []
     for k in 0..DOTS.len() / 4 {
         let (lon, lat) = take(DOTS, k * 4)
         dots.push(on_sphere(lon, lat))
+        dot_degrees.push((lon, lat))
     }
-    globe.World { points, starts, dots }
+    globe.World { points, starts, dots, degrees, dot_degrees }
 }
 
 fn within(x: f32, y: f32, hw: f32, hh: f32) -> bool {

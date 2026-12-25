@@ -60,3 +60,23 @@ test "arcs reach their ends, hide behind the globe, and survive antipodes" {
     arc(v, on_sphere(0.0, 0.0), on_sphere(180.0, 0.0), 32, mut far)
     for s in far { assert std.f32.is_finite(s.x1) && std.f32.is_finite(s.y1) }
 }
+
+test "the flat map picks what it projects, across the date line" {
+    let cam = globe.Camera { lon: 170.0, lat: 10.0, zoom: 1.5 }
+    let k = cam.flat_scale(1000.0)
+    let (x, y) = cam.flat(k, -170.0, -20.0)
+    assert x > 0.0 && y > 0.0
+    let .Some((lon, lat)) = cam.flat_pick(k, x, y) else { assert false; return }
+    assert near(lon, -170.0, 0.01) && near(lat, -20.0, 0.01)
+    let segs: Vec<globe.Seg> = []
+    World.load().flat_outlines(cam, k, 9999.0, 9999.0, mut segs)
+    assert segs.len() > 5000
+    for s in segs { assert std.f32.abs(s.x1 - s.x0) < 200.0 }
+}
+
+test "nearby markers merge onto the busiest and none are lost" {
+    let pts: [(f32, f32); 4] = [(0.0, 0.0), (5.0, 0.0), (100.0, 0.0), (103.0, 1.0)]
+    let c = cluster(pts, [1, 9, 2, 2], 14.0)
+    assert c.len() == 2 && c[0].x == 5.0 && c[0].weight == 10 && c[1].weight == 4
+    assert c[0].members.len() + c[1].members.len() == 4
+}
