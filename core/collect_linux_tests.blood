@@ -1,0 +1,14 @@
+namespace core
+
+test "collector joins sockets to processes" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/proc/net")?
+        std.sys.write_text("/proc/net/tcp", "  sl  h\n   9: 0100007F:AAFC 830BAD03:01BB 01 0:0 00:0 0  1000        0 77 1 0\n")?
+        std.sys.write_text("/proc/net/dev", "  lo: 5 1 0 0 0 0 0 0 6 1 0 0 0 0 0 0\n")?
+        let s = collect_linux()
+        assert s.sockets.len() == 1 && s.sockets[0].inode == 77
+        assert s.owners.len() == 0
+        assert s.unreadable.len() == 3
+        assert s.ifaces.len() == 1 && s.ifaces[0].tx == 6
+    }
+}

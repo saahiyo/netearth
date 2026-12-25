@@ -1,0 +1,89 @@
+/// Turns successive samples into connections with an age, a phase and bounded history.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Phase { New, Active, Closed }
+
+@derive(Eq, Show)
+pub struct Conn {
+    pub id: u64
+    pub key: core.SocketKey
+    pub state: core.State
+    pub inode: u64
+    pub process: Option<core.Process>
+    pub first_ns: u64
+    pub last_ns: u64
+    pub phase: core.Phase
+    /// Present in the first sample, so its real age is at least the shown duration.
+    pub preexisting: bool
+}
+
+pub struct Tracker {
+    pub live: Vec<core.Conn> = []
+    /// Oldest first, at most `keep` entries.
+    pub closed: Vec<core.Conn> = []
+    pub keep: u64 = 2000
+    pub new_for_ns: u64 = 5_000_000_000
+    priv next_id: u64 = 1
+    priv samples: u64 = 0
+}
+
+pub fn Tracker.new(keep: u64) -> core.Tracker { core.Tracker { keep } }
+
+/// Listening and unconnected sockets have no remote peer.
+pub fn Socket.has_peer(s: core.Socket) -> bool {
+    !(s.key.remote.ip.class() is .Unspecified) && s.key.remote.port != 0
+}
+
+priv fn drop_oldest(mut v: Vec<core.Conn>, keep: u64) {
+    if v.len() <= keep { return }
+    let kept: Vec<core.Conn> = []
+    for i in v.len() - keep..v.len() { kept.push(v[i].clone()) }
+    v = move kept
+}
+
+/// The key includes the inode, so a reused address pair is a new connection. A row whose inode
+/// dropped to 0 while closing continues the connection it came from.
+pub fn Tracker.observe(mut t: core.Tracker, s: core.Sample, now_ns: u64) {
+    let seen: Map<(core.SocketKey, u64), u64> = Map.new()
+    for i in 0..s.sockets.len() {
+        if s.sockets[i].has_peer() { seen.insert((s.sockets[i].key, s.sockets[i].inode), i) }
+    }
+    let next: Vec<core.Conn> = []
+    for c in t.live {
+        // The kernel detaches a closing socket from its inode and reports 0.
+        let k = if seen.contains((c.key, c.inode)) { (c.key, c.inode) } else { (c.key, 0u64) }
+        let n = c.clone()
+        if seen.lookup(k) is .Some(ix) {
+            let _ = seen.remove(k)
+            n.state = s.sockets[ix].state
+            n.last_ns = now_ns
+            n.phase = if !n.preexisting && now_ns - n.first_ns < t.new_for_ns { .New } else { .Active }
+            if n.process is .None { n.process = s.owners.lookup(n.inode) }
+            next.push(move n)
+        } else {
+            n.phase = .Closed
+            t.closed.push(move n)
+        }
+    }
+    for i in 0..s.sockets.len() {
+        let sock = s.sockets[i]
+        let k = (sock.key, sock.inode)
+        if seen.lookup(k) != .Some(i) { continue }
+        next.push(core.Conn {
+            id: t.next_id
+            key: sock.key
+            state: sock.state
+            inode: sock.inode
+            process: s.owners.lookup(sock.inode)
+            first_ns: now_ns
+            last_ns: now_ns
+            phase: if t.samples == 0 { .Active } else { .New }
+            preexisting: t.samples == 0
+        })
+        t.next_id += 1
+    }
+    t.live = move next
+    drop_oldest(mut t.closed, t.keep)
+    t.samples += 1
+}
