@@ -60,3 +60,7 @@ Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
 ## Credits
 
 [IP geolocation by DB-IP](https://db-ip.com), CC BY 4.0. Map shapes by Natural Earth, public domain.
+
+## License
+
+NetEarth is under the [MIT License](LICENSE). The BloodLang UI packages in `pkg` keep [their own license](pkg/LICENSE).
