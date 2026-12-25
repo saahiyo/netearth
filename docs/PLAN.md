@@ -43,4 +43,6 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 - Dependencies on `core` must list its caps: `Dep { name: "core", caps: [.Fs, .Clock, .Env] }`.
 - A closing TCP socket keeps its address pair but its inode becomes 0; the lifecycle tracker handles this.
 - Live X11 window on `:0`: opens and is mapped at 1440x900 with the vendored `ui`.
-- Not yet proven: collector thread with a channel, netlink byte counters.
+- Collector thread with a bounded channel: works. The collector uses about 1% of one core at 1 Hz on the dev VM.
+- `ui` quads are expensive per pixel on software Vulkan: at 1440x900 a frame with a full-window fill and a panel took about 0.5 s of CPU, and close to none without them. Large fills should use `View.tris`; not measured on a real GPU.
+- Not yet proven: netlink byte counters.
