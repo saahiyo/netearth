@@ -238,12 +238,12 @@ fn State.growth(s: app.State, m: app.Marker) -> f32 {
     if t >= 1.0 { 1.0 } else { 1.0 - (1.0 - t) * (1.0 - t) }
 }
 
-/// Strength of a new place's pulse: one fading ring a second.
+/// Strength of a new place's pulse, one fading ring.
 fn State.pulse(s: app.State, m: app.Marker) -> f32 {
     if s.settings.reduce_motion || !m.fresh { return 0.0 }
     let .Some(born) = s.births.lookup(place_key(m.lon, m.lat)) else { return 0.0 }
     let age = s.now_ns - born
-    if age >= PULSE_NS { 0.0 } else { 1.0 - (age % 1_000_000_000).to_f32() / 1.0e9 }
+    if age >= PULSE_NS { 0.0 } else { 1.0 - age.to_f32() / PULSE_NS.to_f32() }
 }
 
 fn dot_at(x: f32, y: f32, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {

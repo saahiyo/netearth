@@ -92,7 +92,7 @@ pub struct State {
 
 /// How long an arc takes to reach a new place, and how long its marker pulses.
 pub const GROW_NS: u64 = 900_000_000
-pub const PULSE_NS: u64 = 3_000_000_000
+pub const PULSE_NS: u64 = 1_000_000_000
 
 /// Frames run only while something moves, so an idle window costs nothing extra.
 pub fn State.animating(s: app.State) -> bool {
