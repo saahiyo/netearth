@@ -66,7 +66,7 @@ On that Windows 11 laptop, v0.2.0 with about 65 live connections, in a maximized
 
 On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core and 200 MB of memory over 20 seconds with nobody touching it. Most of that is drawing in software.
 
-To measure your own machine, turn on *Settings > Show performance*. It shows frames per second counted by the app as it hands them to the screen, plus processor use, memory and startup time. Set `NETEARTH_PERF_LOG` to a file path to save a line of these figures every second.
+To measure your own machine, turn on *Settings > Show performance*. It shows frames per second counted by the app as it hands them to the screen, plus processor use, memory and startup time. Set `NETEARTH_PERF_LOG` to a file path to save these figures every second; the file keeps the last ten minutes.
 
 ## Develop
 

@@ -1,6 +1,9 @@
 /// What NetEarth itself costs: frames it really showed, processor time, memory and startup.
 namespace app
 
+/// Ten minutes of lines.
+pub const LOG_LINES: u64 = 600
+
 /// Frames further apart than this belong to different movements.
 const PAUSE_NS: u64 = 600_000_000
 
@@ -23,8 +26,9 @@ pub struct Meter {
     /// From the program starting to its first frame, and to its first frame with connections.
     pub opened_ms: Option<u64> = .None
     pub ready_ms: Option<u64> = .None
-    /// One line a second, kept only when a log was asked for.
-    pub log: str = ""
+    /// The latest lines, one a second, kept only when a log was asked for.
+    pub logging: bool = false
+    pub log: Vec<str> = []
 }
 
 /// Notes that the window has now shown `presented` frames in all.
@@ -65,6 +69,13 @@ pub fn Meter.text(m: app.Meter) -> str {
     let cpu = match m.cpu { .Some(c) => "${std.f64.round(c).to_i64()}% of a core", .None => "–" }
     let opened = match m.opened_ms { .Some(t) => "opened in ${t} ms", .None => "–" }
     "${fps}  ·  ${cpu}  ·  ${m.memory / 1_048_576} MB  ·  ${opened}"
+}
+
+/// Adds the last second to the log, letting the oldest go.
+pub fn Meter.note(mut m: app.Meter) {
+    if !m.logging { return }
+    if m.log.len() >= LOG_LINES { let _ = m.log.remove(0) ?? "" }
+    m.log.push(m.line())
 }
 
 /// The figures of the last second as a line of comma-separated values.

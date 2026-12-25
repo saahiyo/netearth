@@ -19,3 +19,12 @@ test "processor use is the share of one core since the last reading" {
     m.tick(.Some(core.Usage { cpu_ns: 600, memory: 7, at_ns: 3000, age_ns: 0 }))
     assert m.cpu == .Some(25.0) && m.memory == 7
 }
+
+test "the log is off unless asked for and keeps only the latest lines" {
+    let m = Meter {}
+    m.note()
+    assert m.log.is_empty()
+    m.logging = true
+    for i in 0..LOG_LINES + 5 { m.memory = i; m.note() }
+    assert m.log.len() == LOG_LINES && m.log[0].contains(",5,") && m.log[LOG_LINES - 1].contains(",604,")
+}
