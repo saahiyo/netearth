@@ -1,0 +1,57 @@
+namespace app
+
+fn run(mut g: app.Glide, from: globe.Camera, dt: f64, frames: u64) -> globe.Camera {
+    let c = from
+    for _ in 0..frames { c = g.step(c, dt, false) }
+    c
+}
+
+test "a zoom eases to its target and lands on it at any frame rate" {
+    for (dt, frames) in [(0.007f64, 200u64), (0.033f64, 45u64)] {
+        let g = Glide { zoom: .Some(3.0) }
+        let first = g.step(globe.Camera {}, dt, false)
+        assert first.zoom > 1.0 && first.zoom < 2.0
+        assert run(mut g, first, dt, frames).zoom == 3.0 && !g.moving()
+    }
+}
+
+test "zooming keeps the place under the pointer" {
+    let from = globe.Camera { lon: 170.0, lat: 20.0 }
+    let g = Glide { zoom: .Some(4.0), anchor: .Some(Anchor { x: 120.0, y: -60.0, size: 400.0 }) }
+    let .Some(was) = from.pick(400.0, 120.0, -60.0) else { assert false; return }
+    let to = run(mut g, from, 0.007, 300)
+    let .Some(now) = to.pick(400.0, 120.0, -60.0) else { assert false; return }
+    assert std.f64.abs(short_way(now.0 - was.0)) < 0.5 && std.f64.abs(now.1 - was.1) < 0.5
+}
+
+test "a thrown globe carries on, slows and stops" {
+    let g = Glide {}
+    let c = globe.Camera {}
+    for _ in 0..12u64 {
+        let next = c.moved(1.0, 0.0)
+        g.dragged(c, next, 0.01)
+        c = next
+    }
+    assert g.moving()
+    let on = run(mut g, c, 0.01, 10)
+    assert on.lon > c.lon + 5.0
+    let _ = run(mut g, on, 0.01, 1000)
+    assert !g.moving()
+}
+
+test "a flight lands exactly where it was sent" {
+    let to = globe.Camera { lon: -120.0, lat: 40.0, zoom: 2.0 }
+    let g = Glide { flight: .Some(Flight { from: globe.Camera { lon: 150.0 }, to }) }
+    let c = run(mut g, globe.Camera { lon: 150.0 }, 0.01, 100)
+    assert std.f64.abs(short_way(c.lon - to.lon)) < 0.000001 && std.f64.abs(c.zoom - 2.0) < 0.000001 && !g.moving()
+}
+
+test "a trackpad and a wheel zoom the same distance" {
+    let total: f64 = 1.0
+    for _ in 0..12u64 { total *= wheel_zoom(2.0) }
+    assert std.f64.abs(total - wheel_zoom(24.0)) < 0.0001 && wheel_zoom(24.0) < 1.0
+}
+
+test "a list scrolls by parts of a line and rests at its ends" {
+    assert part_line(3.25, 30, 10) == 0.25 && part_line(20.0, 30, 10) == 0.0 && part_line(25.5, 30, 10) == 0.0 && part_line(2.5, 4, 10) == 0.0
+}

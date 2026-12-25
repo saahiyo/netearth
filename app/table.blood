@@ -64,12 +64,14 @@ pub fn table(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
             return
         }
         let first = first_line(s.top, s.order.len(), fit)
-        for i in first..first + fit {
+        let gone = part_line(s.top, s.order.len(), fit)
+        for i in first..first + fit + (if gone > 0.0 { 1u64 } else { 0u64 }) {
             if i >= s.order.len() { break }
             let r = snap.rows[s.order[i]]
             let picked = s.row == .Some(r.id)
-            let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), bg: if picked { .Some(rgb(0x10284F)) } else { .None }, hover_bg: .Some(rgb(0x181B24)) })
-            v.row_ix(r.id, ui.Box { h: .Fixed { pt: LINE_H }, gap: 12.0, align: .Center, style: st }) { mut v =>
+            let (line_h, low) = line_box(LINE_H, if i == first { gone } else { 0.0 })
+            let st = v.style(ui.Style { pad: low, clip_children: true, bg: if picked { .Some(rgb(0x10284F)) } else { .None }, hover_bg: .Some(rgb(0x181B24)) })
+            v.row_ix(r.id, ui.Box { h: .Fixed { pt: line_h }, gap: 12.0, align: .End, style: st }) { mut v =>
                 match r.pid {
                     .Some(p) => cell(mut v, "process", "${r.process} (${p})", c[0], INK)
                     .None => cell(mut v, "process", "unavailable", c[0], MUTED)
@@ -84,8 +86,9 @@ pub fn table(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
             v.on_click(.Select { id: r.id })
         }
     }
+    let most = if s.order.len() > fit { s.order.len() - fit } else { 0 }
     v.on_input { move e => match e.kind {
-        .Wheel { dy, .. } => .Send(.Scroll { by: if dy < 0.0 { -3.0 } else { 3.0 } })
+        .Wheel { dy, .. } => .Send(.Scroll { by: dy / 8.0, most })
         _ => .Pass
     } }
 }
@@ -95,6 +98,18 @@ pub fn first_line(top: f32, count: u64, fit: u64) -> u64 {
     let most = if count > fit { count - fit } else { 0 }
     let at = if top > 0.0 { top.to_u64() } else { 0 }
     if at > most { most } else { at }
+}
+
+/// How much of the first line has scrolled out of sight, 0 to 1.
+pub fn part_line(top: f32, count: u64, fit: u64) -> f32 {
+    if top <= 0.0 || count <= fit || top >= (count - fit).to_f32() { return 0.0 }
+    top - top.to_u64().to_f32()
+}
+
+/// The height and padding of a line with `gone` of it above the list's edge. Its text keeps its
+/// distance from the bottom, so the line slides out instead of shrinking.
+fn line_box(h: f32, gone: f32) -> (f32, ui.Insets) {
+    (h * (1.0 - gone), ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: (h - 16.0) * 0.5 })
 }
 
 fn empty(mut v: ui.View<app.Msg>, text: str) {
