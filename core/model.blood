@@ -1,0 +1,147 @@
+/// Shared vocabulary for sockets, independent of any operating system.
+namespace core
+
+@derive(Copy, Eq, Show, Hash)
+pub enum Proto { Tcp, Udp }
+
+@derive(Copy, Eq, Show, Hash)
+pub enum State { Established, SynSent, SynRecv, FinWait, TimeWait, CloseWait, LastAck, Closing, Closed, Listen, Unconnected, Unknown }
+
+@derive(Copy, Eq, Show)
+pub enum AddrClass { Public, Private, Loopback, LinkLocal, SharedCgnat, Multicast, Unspecified, Reserved }
+
+/// An IPv6 address in network order; IPv4 is stored as `::ffff:a.b.c.d` with `v4` set.
+@derive(Copy, Eq, Show, Hash)
+pub struct Ip {
+    pub hi: u64 = 0
+    pub lo: u64 = 0
+    pub v4: bool = true
+}
+
+@derive(Copy, Eq, Show, Hash)
+pub struct Endpoint {
+    pub ip: core.Ip
+    pub port: u32
+}
+
+@derive(Copy, Eq, Show, Hash)
+pub struct SocketKey {
+    pub proto: core.Proto
+    pub local: core.Endpoint
+    pub remote: core.Endpoint
+}
+
+/// One row of the kernel's socket table.
+@derive(Copy, Eq, Show)
+pub struct Socket {
+    pub key: core.SocketKey
+    pub state: core.State
+    pub uid: u64
+    pub inode: u64
+}
+
+priv const V4_PREFIX: u64 = 0xffff_0000_0000u64
+
+pub fn Ip.from_v4(bits: u32) -> core.Ip { core.Ip { hi: 0, lo: V4_PREFIX | bits.to_u64(), v4: true } }
+
+/// Folds IPv4-mapped IPv6 addresses to IPv4, so one peer has one identity.
+pub fn Ip.from_v6(hi: u64, lo: u64) -> core.Ip {
+    let mapped = hi == 0 && (lo >> 32u64) == 0xffffu64
+    core.Ip { hi, lo, v4: mapped }
+}
+
+pub fn Ip.v4_bits(ip: core.Ip) -> u32 { (ip.lo & 0xffff_ffffu64).to_u32() }
+
+pub fn Ip.class(ip: core.Ip) -> core.AddrClass {
+    if ip.v4 {
+        let b = ip.v4_bits()
+        let a = b >> 24u32
+        if b == 0u32 { return .Unspecified }
+        if a == 127u32 { return .Loopback }
+        if a == 10u32 || (b >> 20u32) == 0xac1u32 || (b >> 16u32) == 0xc0a8u32 { return .Private }
+        if (b >> 16u32) == 0xa9feu32 { return .LinkLocal }
+        if (b >> 22u32) == 0x191u32 { return .SharedCgnat }
+        if a >= 224u32 && a < 240u32 { return .Multicast }
+        if a == 0u32 || a >= 240u32 { return .Reserved }
+        return .Public
+    }
+    if ip.hi == 0 && ip.lo == 0 { return .Unspecified }
+    if ip.hi == 0 && ip.lo == 1 { return .Loopback }
+    let top = ip.hi >> 48u64
+    if (top & 0xfe00u64) == 0xfc00u64 { return .Private }
+    if (top & 0xffc0u64) == 0xfe80u64 { return .LinkLocal }
+    if (top & 0xff00u64) == 0xff00u64 { return .Multicast }
+    if (top & 0xe000u64) == 0x2000u64 { return .Public }
+    .Reserved
+}
+
+priv fn push_hex(mut out: str, v: u64) {
+    let digits = "0123456789abcdef"
+    let started = false
+    for i in 0..4u64 {
+        let d = (v >> (12u64 - i * 4u64)) & 15u64
+        if d != 0 || started || i == 3 {
+            started = true
+            out.push(digits[d..d + 1])
+        }
+    }
+}
+
+/// Dotted IPv4, or RFC 5952 IPv6 (lowercase, longest zero run compressed).
+pub fn Ip.text(ip: core.Ip) -> str {
+    if ip.v4 {
+        let b = ip.v4_bits()
+        return "${b >> 24u32}.${(b >> 16u32) & 255u32}.${(b >> 8u32) & 255u32}.${b & 255u32}"
+    }
+    let g: [u64; 8] = [0; 8]
+    for i in 0..4u64 {
+        g[i] = (ip.hi >> (48u64 - i * 16u64)) & 0xffffu64
+        g[i + 4] = (ip.lo >> (48u64 - i * 16u64)) & 0xffffu64
+    }
+    let best_at: u64 = 8
+    let best_len: u64 = 1
+    let i: u64 = 0
+    while i < 8 {
+        let j = i
+        while j < 8 && g[j] == 0 { j += 1 }
+        if j - i > best_len {
+            best_at = i
+            best_len = j - i
+        }
+        i = j + 1
+    }
+    let out = ""
+    let k: u64 = 0
+    while k < 8 {
+        if k == best_at {
+            out.push("::")
+            k += best_len
+            continue
+        }
+        if k > 0 && !(best_at < 8 && k == best_at + best_len) { out.push(":") }
+        push_hex(mut out, g[k])
+        k += 1
+    }
+    out
+}
+
+pub fn Endpoint.text(e: core.Endpoint) -> str {
+    if e.ip.v4 { "${e.ip.text()}:${e.port}" } else { "[${e.ip.text()}]:${e.port}" }
+}
+
+pub fn State.label(s: core.State) -> str {
+    match s {
+        .Established => "Established"
+        .SynSent => "Connecting"
+        .SynRecv => "Accepting"
+        .FinWait => "Closing (local)"
+        .TimeWait => "Time wait"
+        .CloseWait => "Closing (remote)"
+        .LastAck => "Last ack"
+        .Closing => "Closing"
+        .Closed => "Closed"
+        .Listen => "Listening"
+        .Unconnected => "Unconnected"
+        .Unknown => "Unknown"
+    }
+}

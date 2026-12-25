@@ -1,0 +1,49 @@
+namespace core
+
+test "IPv4 socket rows match what ss prints" {
+    let rows: Vec<core.Socket> = []
+    let text = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   9: 02FF10AC:AAFC 830BAD03:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 29371 1 0\n"
+    assert parse_sockets(text, .Tcp, mut rows) == 0
+    assert rows.len() == 1
+    assert rows[0].key.local.text() == "172.16.255.2:43772"
+    assert rows[0].key.remote.text() == "3.173.11.131:443"
+    assert rows[0].state == core.State.Established
+    assert rows[0].inode == 29371 && rows[0].uid == 1000
+}
+
+test "IPv6 text compresses the longest zero run" {
+    assert core.Ip.from_v6(0, 1).text() == "::1"
+    assert core.Ip.from_v6(0, 0).text() == "::"
+    assert core.Ip.from_v6(0x2001_0db8_0000_0000u64, 1).text() == "2001:db8::1"
+    assert core.Ip.from_v6(0x2606_4700_0000_0001u64, 0x0002_0003_0004_0005u64).text() == "2606:4700:0:1:2:3:4:5"
+}
+
+test "an IPv6 loopback row and a mapped IPv4 peer parse" {
+    let .Some(lo) = parse_endpoint("00000000000000000000000001000000:170D") else { assert false; return }
+    assert lo.text() == "[::1]:5901" && lo.ip.class() == core.AddrClass.Loopback
+    let .Some(m) = parse_endpoint("0000000000000000FFFF000001020304:0050") else { assert false; return }
+    assert m.text() == "4.3.2.1:80"
+}
+
+test "address classes" {
+    let of: fn(u32) -> core.AddrClass = { b => core.Ip.from_v4(b).class() }
+    assert of(0x0a000001u32) == core.AddrClass.Private
+    assert of(0xac1f0001u32) == core.AddrClass.Private
+    assert of(0xac200001u32) == core.AddrClass.Public
+    assert of(0xc0a80101u32) == core.AddrClass.Private
+    assert of(0x64400001u32) == core.AddrClass.SharedCgnat
+    assert of(0x08080808u32) == core.AddrClass.Public
+    assert core.Ip.from_v6(0xfd00_0000_0000_0000u64, 1).class() == core.AddrClass.Private
+    assert core.Ip.from_v6(0xfe80_0000_0000_0000u64, 1).class() == core.AddrClass.LinkLocal
+}
+
+test "malformed rows are counted, not trusted" {
+    let rows: Vec<core.Socket> = []
+    assert parse_sockets("  0: ZZ:1 00:2 01\n  1: garbage x 01 a b c d e f g\n", .Tcp, mut rows) == 2
+    assert rows.len() == 0
+}
+
+test "interface counters" {
+    let v = parse_ifaces("Inter-| Receive | Transmit\n face |bytes\n  ens5: 893939270   49860    0    0    0     0          0         0  1990750   33583    0    0    0     0       0          0\n")
+    assert v.len() == 1 && v[0].name == "ens5" && v[0].rx == 893939270 && v[0].tx == 1990750
+}
