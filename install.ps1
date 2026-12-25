@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # Installs NetEarth for the current user and downloads the location databases from DB-IP.
 # Uses the netearth.exe beside this script, or builds one when there is none.
-param([switch]$NoData, [string]$Month = (Get-Date).ToUniversalTime().ToString('yyyy-MM'))
+param([switch]$NoData, [string[]]$Month)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -29,11 +29,19 @@ $link.Description = 'See where your internet goes.'
 $link.Save()
 
 if (-not $NoData) {
+    # DB-IP can publish a month's files late, so last month's are the fallback.
+    $now = (Get-Date).ToUniversalTime()
+    $months = @(if ($Month) { $Month } else { $now.ToString('yyyy-MM'); $now.AddMonths(-1).ToString('yyyy-MM') })
     foreach ($kind in 'city', 'asn') {
         $out = Join-Path $data "$kind.mmdb"
         if (Test-Path $out) { "Keeping $out"; continue }
-        "Downloading the $kind database for $Month (DB-IP Lite, CC BY 4.0)"
-        Invoke-WebRequest -UseBasicParsing "https://download.db-ip.com/free/dbip-$kind-lite-$Month.mmdb.gz" -OutFile "$out.gz.part"
+        foreach ($m in $months) {
+            "Downloading the $kind database for $m (DB-IP Lite, CC BY 4.0)"
+            try {
+                Invoke-WebRequest -UseBasicParsing "https://download.db-ip.com/free/dbip-$kind-lite-$m.mmdb.gz" -OutFile "$out.gz.part"
+                break
+            } catch { if ($m -eq $months[-1]) { throw } }
+        }
         $in = [IO.Compression.GZipStream]::new([IO.File]::OpenRead("$out.gz.part"), [IO.Compression.CompressionMode]::Decompress)
         $to = [IO.File]::Create("$out.part")
         try { $in.CopyTo($to) } finally { $to.Dispose(); $in.Dispose() }

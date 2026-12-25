@@ -14,7 +14,7 @@ NetEarth reads connections and looks up locations on your computer. The app itse
 
 ### Windows 10 or 11 (64-bit)
 
-1. Open the latest successful [run on the `main` branch](https://github.com/saahiyo/netearth/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download `netearth-windows-x86_64`. Runs from pull requests hold code that nobody has reviewed yet.
+1. Download `netearth-windows-x86_64.zip` from the [latest release](https://github.com/saahiyo/netearth/releases/latest).
 2. Extract it, then run this in PowerShell from that folder:
 
    ```powershell
@@ -36,7 +36,7 @@ You need:
 
 Then run `./install.sh`. It builds the app into `~/.local/bin`, adds a menu entry, and downloads the location data.
 
-If this month's location files are not out yet, use `-Month YYYY-MM` on Windows or `DBIP_MONTH=YYYY-MM` on Linux. To skip them, use `-NoData` or `--no-data`.
+The installers use last month's location files when this month's are not out yet. To choose a month, use `-Month YYYY-MM` on Windows or `DBIP_MONTH=YYYY-MM` on Linux. To skip the files, use `-NoData` or `--no-data`.
 
 ## Good to know
 
@@ -80,6 +80,8 @@ On the Ubuntu machine (2 CPUs, no GPU) the app used about 59% of one CPU core an
 | `pkg` | Copy of BloodLang's UI packages, v0.0.23, with one change: a higher triangle limit in `ui/win/d3d12_win.c` |
 
 Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
+
+To publish a release, push a tag such as `v0.1.0`. CI tests that commit on both systems, then uploads the Windows download.
 
 ## Credits
 
