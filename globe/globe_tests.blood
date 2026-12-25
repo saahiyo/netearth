@@ -34,7 +34,7 @@ test "a camera move crosses the date line the short way" {
 
 test "the whole world loads and nothing is drawn outside the globe" {
     let w = World.load()
-    assert w.points.len() > 7000 && w.dots.len() > 5000
+    assert w.points.len() > 7000 && w.corners.len() > 30_000 && w.corners.len() % 3 == 0
     let v = globe.Camera { lon: 20.0 }.view(300.0)
     let segs: Vec<globe.Seg> = []
     w.outlines(v, 9999.0, 9999.0, mut segs)
@@ -43,6 +43,16 @@ test "the whole world loads and nothing is drawn outside the globe" {
     let few: Vec<globe.Seg> = []
     w.outlines(v, 50.0, 50.0, mut few)
     assert few.len() < segs.len()
+    let land: Vec<globe.Face> = []
+    w.land(v, 9999.0, 9999.0, mut land)
+    assert land.len() > 3000
+    for f in land { assert f.x0 * f.x0 + f.y0 * f.y0 <= 300.1 * 300.1 && f.x2 * f.x2 + f.y2 * f.y2 <= 300.1 * 300.1 }
+}
+
+test "distances follow the ground" {
+    assert near(distance_km((-0.13, 51.5), (139.7, 35.7)), 9560.0, 40.0)
+    assert distance_km((10.0, 10.0), (10.0, 10.0)) == 0.0
+    assert near(distance_km((0.0, 0.0), (180.0, 0.0)), 20015.0, 5.0)
 }
 
 test "arcs reach their ends, hide behind the globe, and survive antipodes" {

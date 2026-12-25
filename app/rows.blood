@@ -52,14 +52,22 @@ pub fn row_of(c: core.Conn, located: Map<core.Ip, app.Located>) -> app.Row {
 @derive(Copy, Eq, Show)
 pub enum SortBy { Process, Remote, Country, State, Down, Up, Age }
 
-/// Every word of `query` must appear in some field, ignoring case.
+/// Every word of `query` must appear in some field, ignoring case. A name in double quotes must be
+/// the whole process, country or network name.
 pub fn Row.matches(r: app.Row, query: str) -> bool {
+    if query.len() > 2 && query.starts_with("\"") && query.ends_with("\"") {
+        let q = std.text.lower(query)
+        return q == std.text.lower(exactly(r.process)) || q == std.text.lower(exactly(r.country)) || q == std.text.lower(exactly(r.org))
+    }
     let hay = std.text.lower("${r.process} ${r.pid ?? 0} ${r.proto} ${r.remote} ${r.local} ${r.state} ${r.city} ${r.country} ${r.org}")
     for word in std.text.lower(query).split(" ") {
         if !word.is_empty() && !hay.contains(word) { return false }
     }
     true
 }
+
+/// The search that finds only this name.
+pub fn exactly(name: str) -> str { "\"${name}\"" }
 
 fn before(a: app.Row, b: app.Row, by: app.SortBy) -> bool {
     match by {

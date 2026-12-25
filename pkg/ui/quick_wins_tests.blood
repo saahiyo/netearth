@@ -746,3 +746,13 @@ test "ShellCore.encode preserves caller loose = 1.0, snaps stationary re-encodes
     assert sh.core.fb.runs[0u64].loose == 0.0
     sh.core.restore_auto_loose()
 }
+
+test "a box inside a recorded one takes no slot and still advances the band over a higher rank" {
+    let bands = DrawBands {}
+    assert LayerBand.place(mut bands.base, RANK_TRI, 0.0, 0.0, 100.0, 100.0) == 0u32
+    assert LayerBand.place(mut bands.base, RANK_TRI, 10.0, 10.0, 20.0, 20.0) == 0u32 && bands.base.count == 1u32
+    assert LayerBand.place(mut bands.base, RANK_GLYPH, 40.0, 40.0, 60.0, 60.0) == 0u32 && bands.base.count == 2u32
+    assert LayerBand.place(mut bands.base, RANK_TRI, 10.0, 10.0, 20.0, 20.0) == 0u32 && bands.base.count == 2u32
+    assert LayerBand.place(mut bands.base, RANK_TRI, 45.0, 45.0, 50.0, 50.0) == 1u32 && bands.base.count == 1u32
+    assert LayerBand.place(mut bands.base, RANK_QUAD, 46.0, 46.0, 48.0, 48.0) == 2u32
+}
