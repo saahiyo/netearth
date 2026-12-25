@@ -24,7 +24,7 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
     let h = v.height()
     let side = if s.sidebar { SIDE_W } else { 0.0 }
     // Below this width the map needs the space more than the panel does.
-    let info = if w >= 1080.0 { PANEL_W } else { 0.0 }
+    let info = if w >= 1240.0 { PANEL_W } else { 0.0 }
     let mid_w = w - side - info - 32.0
     let mid_h = h - BAR_H - 32.0
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)) }) }) { mut v =>
@@ -34,13 +34,13 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
             v.col("work", ui.Box { w: .Fixed { pt: mid_w + 32.0 }, h: .Fill, gap: 8.0, pad: ui.Insets.all(16.0) }) { mut v =>
                 match s.screen {
                     .Overview => {
-                        let table_h = if mid_h > 700.0 { 230.0f32 } else { 174.0f32 }
-                        map_bar(s, mut v)
-                        globe_panel(s, mid_w, mid_h - table_h - 88.0, mut v)
-                        table_bar(s, mut v)
-                        table(s, mid_w, table_h, mut v)
+                        let table_h = if s.immersive { 0.0f32 } else if mid_h > 700.0 { 230.0f32 } else { 174.0f32 }
+                        map_bar(s, mid_w, mut v)
+                        globe_panel(s, mid_w, mid_h - table_h - (if s.immersive { 40.0f32 } else { 88.0f32 }), mut v)
+                        if !s.immersive { table_bar(s, mut v); table(s, mid_w, table_h, mut v) }
                     }
-                    .Connections => { table_bar(s, mut v); table(s, mid_w, mid_h - 40.0, mut v) }
+                    .Connections | .History => { table_bar(s, mut v); table(s, mid_w, mid_h - 40.0, mut v) }
+                    .Settings => settings_screen(s, mid_w, mut v)
                     .Processes => group_screen(s, "Processes", { r => if r.pid is .Some(_) { r.process.clone() } else { "Unavailable" } }, mid_w, mid_h, mut v)
                     .Countries => group_screen(s, "Countries (approximate)", { r => r.country.clone() }, mid_w, mid_h, mut v)
                     .Networks => group_screen(s, "Networks", { r => r.org.clone() }, mid_w, mid_h, mut v)
@@ -55,6 +55,7 @@ fn top_bar(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
     let st = v.style(ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0 })
     v.row("top", ui.Box { h: .Fixed { pt: BAR_H }, gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: st }) { mut v =>
         toggle(mut v, "side", if s.sidebar { "Hide menu" } else { "Menu" }, false, .ToggleSidebar)
+        v.col("logo", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 } }) { mut v => v.tris(logo_tris(28.0)) }
         say(mut v, "name", "NetEarth", 16.0, INK)
         let field = v.style(ui.Style { bg: .Some(rgb(0x161D26)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 6.0, color: .Some(rgb(INK)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets.xy(10.0, 0.0) })
         v.field("search", "Search process, address, country or network", s.query, ui.FieldSpec { w: .Fixed { pt: if w > 1200.0 { 380.0f32 } else { 260.0f32 } }, h: .Fixed { pt: 30.0 }, style: field }, { move t => .Query { text: t } })
@@ -72,6 +73,8 @@ fn sidebar(s: app.State, mut v: ui.View<app.Msg>) {
         nav(s, mut v, "processes", "Processes", .Processes)
         nav(s, mut v, "countries", "Countries", .Countries)
         nav(s, mut v, "networks", "Networks", .Networks)
+        nav(s, mut v, "history", "History", .History)
+        nav(s, mut v, "settings", "Settings", .Settings)
     }
 }
 
@@ -106,7 +109,7 @@ fn group_screen(s: app.State, title: str, key: fn(app.Row) -> str, w: f32, h: f3
             let g = groups[i]
             v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
                 cell(mut v, "name", g.name, w - 380.0, INK)
-                cell(mut v, "count", "${g.count} connections", 120.0, MUTED)
+                cell(mut v, "count", if g.count == 1 { "1 connection" } else { "${g.count} connections" }, 120.0, MUTED)
                 cell(mut v, "down", "↓ ${rate_text(.Some(g.down_bps))}", 100.0, INK)
                 cell(mut v, "up", "↑ ${rate_text(.Some(g.up_bps))}", 100.0, INK)
             }
@@ -188,16 +191,21 @@ fn place(snap: app.Snapshot, p: app.Spotted, mut v: ui.View<app.Msg>) {
 }
 
 fn summary(s: app.State, snap: app.Snapshot, w: f32, mut v: ui.View<app.Msg>) {
-    say(mut v, "title", "Internet TCP traffic", 14.0, INK)
+    v.row("source", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        toggle(mut v, "pick", match s.source { .Some(n) => "Interface: ${n}", .None => "Internet TCP traffic" }, false, .Source)
+        say(mut v, "hint", "click to switch", 11.0, MUTED)
+    }
     if !snap.per_conn { say(mut v, "refused", "The system refused per-connection speeds.", 12.0, AMBER) }
     if s.history.len() > 0 {
         let now = s.history[s.history.len() - 1]
         say(mut v, "now", "↓ ${rate_text(.Some(now.0))}   ↑ ${rate_text(.Some(now.1))}", 12.0, INK)
     }
     v.col("chart", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 64.0 }, style: v.style(ui.Style { clip_children: true }) }) { mut v => v.tris(chart(s.history, w, 64.0)) }
-    say(mut v, "scope", "Sum of live connections, last 2 minutes. No UDP.", 11.0, MUTED)
+    say(mut v, "scope", if s.source is .None { "Sum of live connections, last 2 minutes. No UDP." } else { "Everything on this interface, last 2 minutes." }, 11.0, MUTED)
     ranked(mut v, "countries", "Top countries (approximate)", group(live_rows(snap), { r => r.country.clone() }))
-    ranked(mut v, "networks", "Top networks", group(live_rows(snap), { r => r.org.clone() }))
+    ranked(mut v, "apps", "Most active applications", group(live_rows(snap), { r => r.process.clone() }))
+    say(mut v, "events", "Recent events", 14.0, INK)
+    events(snap, mut v)
     say(mut v, "ifs", "Interfaces, all traffic", 14.0, INK)
     for i in 0..snap.rates.len() {
         if i >= 4 { break }
@@ -206,6 +214,44 @@ fn summary(s: app.State, snap: app.Snapshot, w: f32, mut v: ui.View<app.Msg>) {
     }
     if !snap.has_city { say(mut v, "nocity", "Location database not installed.", 12.0, AMBER) }
     else { say(mut v, "credit", "IP geolocation by DB-IP (db-ip.com), CC BY 4.0", 11.0, MUTED) }
+}
+
+/// The newest openings, then the newest closings.
+fn events(snap: app.Snapshot, mut v: ui.View<app.Msg>) {
+    let shown: u64 = 0
+    for i in 0..snap.rows.len() {
+        if shown >= 5 { break }
+        let r = snap.rows[i]
+        if i < snap.live && !(r.phase is .New) { continue }
+        shown += 1
+        let who = if r.process.is_empty() { "Unknown process" } else { r.process.clone() }
+        say(mut v, "e${r.id}", "${if i < snap.live { "Opened" } else { "Closed" }}  ${who}  ${place_text(r)}", 12.0, if i < snap.live { AMBER } else { MUTED })
+    }
+    if shown == 0 { say(mut v, "quiet", "None yet", 12.0, MUTED) }
+}
+
+fn settings_screen(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
+    v.col("settings", ui.Box { w: .Fixed { pt: w }, gap: 16.0 }) { mut v =>
+        say(mut v, "title", "Settings", 16.0, INK)
+        setting(mut v, "motion", "Reduce motion", "Stops arc, marker and camera animation.", if s.settings.reduce_motion { "On" } else { "Off" }, s.settings.reduce_motion, .ToggleMotion)
+        setting(mut v, "map", "Map style", "Globe or flat map.", if s.settings.flat { "Flat map" } else { "Globe" }, false, .ToggleFlat)
+        let from = match s.settings.home {
+            .Some(h) => "Set by you: ${std.f64.round(h.lat).to_i64()}°, ${std.f64.round(h.lon).to_i64()}°."
+            .None => if s.zone_home is .None { "Not set. Your time zone names no city. Use Set my location on the Overview map." } else { "Your time zone's reference city." }
+        }
+        if s.settings.home is .Some(_) { setting(mut v, "home", "My location", from, "Clear", false, .ClearHome) } else { fact(mut v, "home", "My location", from) }
+        fact(mut v, "privacy", "Privacy", "NetEarth reads connections and locations on this computer and sends nothing over the network.")
+        fact(mut v, "hosts", "Hostnames", "Not shown: looking them up would send the addresses you connect to, to your DNS server.")
+        fact(mut v, "data", "Location data", if s.snap is .Some(n) { if n.has_city { "Installed. IP geolocation by DB-IP (db-ip.com), CC BY 4.0. Borders by Natural Earth." } else { "Not installed. Connections still work, without places." } } else { "Checking…" })
+        if s.save_failed { say(mut v, "failed", "Could not save settings.", 12.0, AMBER) }
+    }
+}
+
+fn setting(mut v: ui.View<app.Msg>, key: str, name: str, about: str, value: str, on: bool, move msg: app.Msg) {
+    v.row(key, ui.Box { gap: 16.0, align: .Center }) { mut v =>
+        v.col("t", ui.Box { w: .Fixed { pt: 360.0 }, gap: 2.0 }) { mut v => say(mut v, "n", name, 13.0, INK); say(mut v, "a", about, 12.0, MUTED) }
+        toggle(mut v, "b", value, on, move msg)
+    }
 }
 
 fn live_rows(snap: app.Snapshot) -> Vec<app.Row> {
@@ -219,7 +265,7 @@ fn ranked(mut v: ui.View<app.Msg>, key: str, title: str, groups: Vec<app.Group>)
         say(mut v, "t", title, 14.0, INK)
         if groups.is_empty() { say(mut v, "none", "None yet", 12.0, MUTED) }
         for i in 0..groups.len() {
-            if i >= 5 { break }
+            if i >= 4 { break }
             v.row_ix(i, ui.Box { gap: 8.0 }) { mut v =>
                 cell(mut v, "n", groups[i].name, 210.0, INK)
                 cell(mut v, "c", "${groups[i].count}", 40.0, MUTED)
