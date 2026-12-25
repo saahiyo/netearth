@@ -50,3 +50,6 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 - The MMDB reader (`geo`) agreed with Python `maxminddb` on 5,475 random and well-known addresses (2,472 IPv6), city and ASN. The databases are memory-mapped with `std.os.mmap_ro`.
 - `std.os.args()` does not include the program name.
 - `blood test` does not type-check code no test reaches; run `blood check` as well.
+- Map checked in a live window with real traffic and real mouse input: drag, zoom, arcs, flat map, heatmap, and setting a home location that persists. Marker selection is written but not yet checked.
+- Home comes from the time zone's city in `zone1970.tab`, or from a click on the map. Zones such as `Etc/UTC` name no place, so arcs wait for the user. No outside service is asked.
+- `Runner` input: `on_input` must follow the closed container it applies to.
