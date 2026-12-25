@@ -33,6 +33,7 @@ test "exports quote text, keep unknowns empty and defuse formulas" {
     assert c.contains("\"'=cmd\",101,TCP") && c.contains("\"Example, \"\"Inc\"\"\",,,1,false")
     let j = to_json([sample_row(1, "a\"b", "Japan", .None)])
     assert j.contains("\"process\":\"a\\\"b\"") && j.contains("\"bytes_sent\":null")
+    assert c.contains("\"Established\",active,") && j.contains("\"phase\":\"active\"")
     assert to_json([]) == "[\n]\n"
 }
 
