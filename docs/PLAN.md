@@ -39,7 +39,8 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 
 ## Findings during implementation
 
-- **`ui` cannot be a fetched dependency on Linux in Blood 0.0.23.** The compiler builds C from fetched packages with `-fno-gnu-inline-asm`, but `pkg/ui/linux/ui_linux.h` uses `__asm__` in `UI_LINUX_DEP_LIB`. The same source builds as a workspace member. Route: vendor unmodified official v0.0.23 `pkg/ui` and its dependencies under `vendor/blood`, listed in `workspace.blood`, and use `.Path`/member deps.
+- **`ui` cannot be a fetched dependency on Linux in Blood 0.0.23.** The compiler builds C from fetched packages with `-fno-gnu-inline-asm`, but `pkg/ui/linux/ui_linux.h` uses `__asm__` in `UI_LINUX_DEP_LIB`. The same source builds as a workspace member. Route: vendor unmodified official v0.0.23 `pkg/ui` and its dependencies under `pkg/`, listed in `workspace.blood`, and use `.Path`/member deps.
 - Dependencies on `core` must list its caps: `Dep { name: "core", caps: [.Fs, .Clock, .Env] }`.
 - A closing TCP socket keeps its address pair but its inode becomes 0; the lifecycle tracker handles this.
-- Not yet proven: live X11 window on `:0`, collector thread with a channel, netlink byte counters.
+- Live X11 window on `:0`: opens and is mapped at 1440x900 with the vendored `ui`.
+- Not yet proven: collector thread with a channel, netlink byte counters.
