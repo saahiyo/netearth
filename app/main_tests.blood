@@ -25,7 +25,7 @@ test "the busiest map fits the 131072 triangles Direct3D draws" {
     s.settings.home = .Some(core.Spot { lon: 0.0, lat: 0.0 })
     for flat in [false, true] {
         s.settings.flat = flat
-        let n = map_tris(s, marks, 1400.0, 800.0).len()
+        let n = map_tris(s, Look { flat: s.settings.flat, heat: if s.settings.heat { 1.0 } else { 0.0 }, lift: 0.0, swell: 1.0 }, marks, 1400.0, 800.0).len()
         assert n < 131072 && n > 4096
     }
 }

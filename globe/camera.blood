@@ -50,6 +50,10 @@ pub fn Camera.drag(c: globe.Camera, dx: f64, dy: f64, radius: f64) -> globe.Came
 
 pub fn Camera.turned(c: globe.Camera, lon: f64) -> globe.Camera { globe.Camera { lon: wrap(lon), lat: c.lat, zoom: c.zoom } }
 
+pub fn Camera.moved(c: globe.Camera, east: f64, north: f64) -> globe.Camera {
+    globe.Camera { lon: wrap(c.lon + east), lat: clamp(c.lat + north, -85.0, 85.0), zoom: c.zoom }
+}
+
 pub fn Camera.zoomed(c: globe.Camera, by: f64) -> globe.Camera {
     globe.Camera { lon: c.lon, lat: c.lat, zoom: clamp(c.zoom * by, MIN_ZOOM, MAX_ZOOM) }
 }
@@ -57,11 +61,11 @@ pub fn Camera.zoomed(c: globe.Camera, by: f64) -> globe.Camera {
 /// The camera `t` of the way to `to`, eased, going the short way round.
 pub fn Camera.toward(c: globe.Camera, to: globe.Camera, t: f64) -> globe.Camera {
     let u = clamp(t, 0.0, 1.0)
-    let e = u * u * (3.0 - 2.0 * u)
+    let e = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
     globe.Camera {
         lon: wrap(c.lon + wrap(to.lon - c.lon) * e)
         lat: c.lat + (to.lat - c.lat) * e
-        zoom: c.zoom + (to.zoom - c.zoom) * e
+        zoom: c.zoom * std.f64.exp(std.f64.ln(to.zoom / c.zoom) * e)
     }
 }
 

@@ -77,7 +77,7 @@ On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core an
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |
 | `tools/worldgen` | Builds the world shapes from Natural Earth |
-| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with two changes: a higher triangle limit in `ui/win/d3d12_win.c`, and a faster path for large meshes in `ui/gpu/encode.blood` |
+| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with three changes: a higher triangle limit in `ui/win/d3d12_win.c`, a window icon in `ui/win/shell_win.c`, and a faster path for large meshes in `ui/gpu/encode.blood` |
 
 Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
 

@@ -102,9 +102,21 @@ pub fn markers(snap: app.Snapshot, query: str) -> Vec<app.Marker> {
 @derive(Copy)
 struct Lens { cam: globe.Camera, view: globe.View, flat: bool, radius: f64, scale: f64, cx: f32, cy: f32 }
 
-fn lens(s: app.State, w: f32, h: f32) -> Lens {
-    let radius = globe_radius(w, h)
-    Lens { cam: s.cam, view: s.cam.view(radius), flat: s.settings.flat, radius, scale: s.cam.flat_scale(w.to_f64()), cx: w * 0.5, cy: h * 0.5 }
+/// How the map is shown this frame, while it changes between looks.
+@derive(Copy)
+struct Look {
+    flat: bool
+    /// From lines to the heatmap, 0 to 1.
+    heat: f32
+    /// How far the map moves up to clear the table.
+    lift: f32
+    /// Extra size while another screen opens over it.
+    swell: f64
+}
+
+fn lens(s: app.State, look: Look, w: f32, h: f32) -> Lens {
+    let radius = globe_radius(w, h) * look.swell
+    Lens { cam: s.cam, view: s.cam.view(radius), flat: look.flat, radius, scale: s.cam.flat_scale(w.to_f64() * look.swell), cx: w * 0.5, cy: h * 0.5 - look.lift }
 }
 
 /// Where a place lands in the panel, or `.None` when it is behind the globe.
@@ -246,24 +258,25 @@ fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
 }
 
 /// Everything on the map, in a `w` by `h` box.
-pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
+fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
     let out: Vec<ui.engine.TriInst> = []
-    let l = lens(s, w, h)
+    let l = lens(s, look, w, h)
     stars(w, h, mut out)
     ground(s.world, l, mut out)
 
-    if s.settings.heat {
+    if look.heat > 0.0 {
         for m in marks {
             let .Some((x, y)) = l.at(m.lon, m.lat) else { continue }
             let r = 26.0 + 9.0 * std.f32.sqrt(m.count.to_f32())
-            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(ACCENT, 0.42), ink(ACCENT, 0.0), mut out)
+            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(ACCENT, 0.42 * look.heat), ink(ACCENT, 0.0), mut out)
         }
     }
 
     let chosen = s.chosen()
     if s.home() is .Some(o) {
         let from = globe.on_sphere(o.lon, o.lat)
-        if !s.settings.heat {
+        let drawn = 1.0 - look.heat
+        if drawn > 0.0 {
             // Coarser arcs when there are hundreds, so the map stays within what Direct3D draws.
             let steps: u64 = if marks.len() <= 200 { 32 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
             for m in marks {
@@ -279,14 +292,14 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
                 let hue = if m.fresh || picked { GLOW } else { ACCENT }
                 let grown = s.growth(m)
                 for a in haze_spans(arcs, grown) {
-                    let haze = ink(ACCENT, 0.10 + 0.24 * std.f32.abs(a.glow - 0.5))
+                    let haze = ink(ACCENT, (0.10 + 0.24 * std.f32.abs(a.glow - 0.5)) * drawn)
                     ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
                 }
                 for a in arcs {
                     if a.glow > grown { continue }
                     // Brightest at both ends, as if lit by the cities.
                     let k = std.f32.abs(a.glow - 0.5) * 2.0
-                    let core = ink(hue, 0.45 + 0.5 * k * k)
+                    let core = ink(hue, (0.45 + 0.5 * k * k) * drawn)
                     ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, if picked { 1.8f32 } else { 1.1f32 }, core, core, mut out)
                 }
             }
@@ -355,39 +368,68 @@ fn hit(l: Lens, marks: [app.Marker], x: f32, y: f32) -> Option<app.Spotted> {
     .None
 }
 
-pub fn globe_panel(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
+/// A wheel notch is 24 points. Trackpads send many small steps, which add up to the same zoom.
+pub fn wheel_zoom(dy: f32) -> f64 {
+    let d = if dy > 96.0 { 96.0f32 } else if dy < -96.0 { -96.0f32 } else { dy }
+    std.f64.exp(d.to_f64() * -0.0075)
+}
+
+fn globe_panel(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let none: Vec<app.Marker> = []
     let marks = match s.snap { .Some(snap) => markers(snap, s.query), .None => none }
-    let l = lens(s, w, h)
+    let l = lens(s, look, w, h)
     v.col("globe", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        v.tris(map_tris(s, marks, w, h))
+        v.tris(map_tris(s, look, marks, w, h))
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, .. } => .Send(.Grab { x: e.x, y: e.y })
         .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: if l.flat { l.scale } else { l.radius } }) } else { .Pass }
         .Up { .. } => .Send(.Pick { spot: l.pick(e.x, e.y), hit: hit(l, marks, e.x, e.y) })
         .Cancel => .Send(.Drop)
-        .Wheel { dy, .. } => .Send(.Zoom { by: if dy < 0.0 { 1.12 } else { 0.893 } })
+        .Wheel { dy, .. } => .Send(.Zoom { by: wheel_zoom(dy), about: .Some(app.Anchor { x: e.x - l.cx, y: e.y - l.cy, size: if l.flat { w.to_f64() } else { l.radius } }) })
         _ => .Pass
     } }
 }
 
-/// The mark: a globe of three meridians with three linked nodes, in a `size` box.
+/// The mark's gradient, from pale blue at the top left to deep blue.
+fn sheen(x: f32, y: f32, size: f32) -> ui.Color {
+    let t = (x + y) / size * 0.86 - 0.36
+    if t < 0.5 { mix(GLOW, ACCENT, t * 2.0) } else { mix(ACCENT, 0x1E5BFF, t * 2.0 - 1.0) }
+}
+
+/// A filled dot with a soft edge.
+fn knob(x: f32, y: f32, r: f32, c: ui.Color, mut out: Vec<ui.engine.TriInst>) {
+    disc(x, y, r - 0.4, 24, c, c, mut out)
+    for i in 0..24u64 {
+        let a = 0.2617994f32 * i.to_f32()
+        let b = a + 0.2617994f32
+        let q = r - 0.4
+        hairline(x + q * std.f32.cos(b), y + q * std.f32.sin(b), x + q * std.f32.cos(a), y + q * std.f32.sin(a), 0.9, c, mut out)
+    }
+}
+
+/// The mark: a globe's two edges joined into an N, with a place at each end, in a `size` box.
 pub fn logo_tris(size: f32) -> Vec<ui.engine.TriInst> {
     let out: Vec<ui.engine.TriInst> = []
     let c = size * 0.5
-    let r = size * 0.42
-    for k in [1.0f32, 0.45f32] {
-        for i in 0..40u64 {
-            let a = 0.15707963f32 * i.to_f32()
-            let b = a + 0.15707963f32
-            let hue = ink(INK, if k == 1.0 { 0.95 } else { 0.45 })
-            ribbon(c + r * k * std.f32.cos(a), c + r * std.f32.sin(a), c + r * k * std.f32.cos(b), c + r * std.f32.sin(b), 1.2, hue, hue, mut out)
-        }
+    let r = size * 0.40
+    let half = size * 0.052
+    // Degrees along the left edge and back along the right one, as angles from the centre.
+    let path: Vec<(f32, f32)> = []
+    for i in 0..23u64 { let a = (125.0 + 5.0 * i.to_f32()) * 0.017453293; path.push((c + r * std.f32.cos(a), c + r * std.f32.sin(a))) }
+    for i in 0..23u64 { let a = (55.0 - 5.0 * i.to_f32()) * 0.017453293; path.push((c + r * std.f32.cos(a), c + r * std.f32.sin(a))) }
+    for i in 1..path.len() {
+        let ((ax, ay), (bx, by)) = (path[i - 1], path[i])
+        let (dx, dy) = (bx - ax, by - ay)
+        let n = std.f32.sqrt(dx * dx + dy * dy)
+        let (ox, oy) = (0.0 - dy / n * half, dx / n * half)
+        let (a, b) = (sheen(ax, ay, size), sheen(bx, by, size))
+        out.push(ui.engine.tri_inst(ax + ox, ay + oy, bx + ox, by + oy, bx - ox, by - oy, a, b, b, 1.0, ui.engine.NO_CLIP, SHARP))
+        out.push(ui.engine.tri_inst(ax + ox, ay + oy, bx - ox, by - oy, ax - ox, ay - oy, a, b, a, 1.0, ui.engine.NO_CLIP, SHARP))
+        hairline(ax + ox, ay + oy, bx + ox, by + oy, 0.9, a, mut out)
+        hairline(bx - ox, by - oy, ax - ox, ay - oy, 0.9, a, mut out)
     }
-    let nodes: [(f32, f32); 3] = [(c - r * 0.72, c + r * 0.38), (c + r * 0.10, c - r * 0.48), (c + r * 0.76, c + r * 0.30)]
-    let t = ink(ACCENT, 1.0)
-    for i in 1..3u64 { ribbon(nodes[i - 1].0, nodes[i - 1].1, nodes[i].0, nodes[i].1, 1.5, t, t, mut out) }
-    for n in nodes { disc(n.0, n.1, size * 0.085, 16, t, t, mut out) }
+    for i in [22u64, 23] { knob(path[i].0, path[i].1, half + 0.3, sheen(path[i].0, path[i].1, size), mut out) }
+    for i in [0u64, 45] { knob(path[i].0, path[i].1, size * 0.088, ink(INK, 1.0), mut out) }
     out
 }
