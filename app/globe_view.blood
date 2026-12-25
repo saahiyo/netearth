@@ -21,6 +21,20 @@ fn ribbon(x0: f32, y0: f32, x1: f32, y1: f32, w: f32, a: ui.Color, b: ui.Color, 
     }
 }
 
+/// A faint line that fades across its width. Half the triangles of a ribbon, for the thousands of
+/// border pieces that would otherwise set the frame rate.
+fn hairline(x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: ui.Color, mut out: Vec<ui.engine.TriInst>) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let n = std.f32.sqrt(dx * dx + dy * dy)
+    if n < 0.05 { return }
+    let ox = 0.0 - dy / n * w
+    let oy = dx / n * w
+    let z = ui.Color.clear()
+    out.push(ui.engine.tri_inst(x0, y0, x1, y1, x1 + ox, y1 + oy, c, c, z, 1.0, ui.engine.NO_CLIP, SHARP))
+    out.push(ui.engine.tri_inst(x0, y0, x1 + ox, y1 + oy, x0 + ox, y0 + oy, c, z, z, 1.0, ui.engine.NO_CLIP, SHARP))
+}
+
 /// A disc that fades from `mid` to `rim`.
 fn disc(x: f32, y: f32, r: f32, sides: u64, mid: ui.Color, rim: ui.Color, mut out: Vec<ui.engine.TriInst>) {
     let step = 6.2831853f32 / sides.to_f32()
@@ -122,8 +136,7 @@ fn grid_line(l: Lens, a: (f64, f64), b: (f64, f64), mut out: Vec<ui.engine.TriIn
     let .Some(q) = l.at(b.0, b.1) else { return }
     // The flat map wraps at its seam.
     if std.f32.abs(p.0 - q.0) > l.cx { return }
-    let c = ink(INK, 0.010)
-    ribbon(p.0, p.1, q.0, q.1, 0.8, c, c, mut out)
+    hairline(p.0, p.1, q.0, q.1, 1.5, ink(INK, 0.012), mut out)
 }
 
 /// Latitude and longitude lines every 30 degrees.
@@ -205,7 +218,7 @@ fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
     graticule(l, mut out)
     for s in segs {
         let c = ink(0x4A4F5E, 0.15 + 0.35 * s.glow)
-        ribbon(l.cx + s.x0, l.cy + s.y0, l.cx + s.x1, l.cy + s.y1, 0.9, c, c, mut out)
+        hairline(l.cx + s.x0, l.cy + s.y0, l.cx + s.x1, l.cy + s.y1, 1.7, c, mut out)
     }
     if l.flat { return }
     let r = l.view.radius
@@ -233,7 +246,7 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
         let from = globe.on_sphere(o.lon, o.lat)
         if !s.settings.heat {
             // Coarser arcs when there are hundreds, so the map stays within what Direct3D draws.
-            let steps: u64 = if marks.len() <= 200 { 40 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
+            let steps: u64 = if marks.len() <= 200 { 32 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
             for m in marks {
                 let arcs: Vec<globe.Seg> = []
                 if l.flat {
@@ -246,13 +259,15 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
                 let picked = chosen == .Some(place_key(m.lon, m.lat))
                 let hue = if m.fresh || picked { GLOW } else { ACCENT }
                 let grown = s.growth(m)
-                for a in arcs {
+                for i in 0..arcs.len() {
+                    let a = arcs[i]
                     if a.glow > grown { continue }
                     // Brightest at both ends, as if lit by the cities.
                     let k = std.f32.abs(a.glow - 0.5) * 2.0
                     let core = ink(hue, 0.45 + 0.5 * k * k)
                     let haze = ink(ACCENT, 0.10 + 0.12 * k)
-                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
+                    // The haze is soft enough to follow every other step.
+                    if i % 2 == 1 { ribbon(l.cx + arcs[i - 1].x0, l.cy + arcs[i - 1].y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out) }
                     ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, if picked { 1.8f32 } else { 1.1f32 }, core, core, mut out)
                 }
             }
