@@ -5,7 +5,7 @@
 ![NetEarth overview](docs/overview.png)
 
 - Live TCP and UDP connections with process, addresses, state, age and speed
-- Globe or flat map with arcs, clustered markers and a heatmap
+- A full-window globe or flat map with a line to each place, clustered markers and a heatmap
 - Search, sorting, history, traffic by application, country and network, CSV and JSON export
 
 NetEarth reads connections and looks up locations on your computer. The app itself sends nothing over the network.
@@ -40,8 +40,8 @@ The installers use last month's location files when this month's are not out yet
 
 ## Good to know
 
-- **Locations are approximate.** They come from an IP database and can be wrong by a city or a country. Arcs join places; they are not network routes.
-- **Your own location** is your time zone's reference city, or wherever you set it with *Set my location*.
+- **Locations are approximate.** They come from an IP database and can be wrong by a city or a country. Lines join places, and are curved to keep them apart; they are not network routes.
+- **Your own location** is your time zone's reference city, or wherever you set it with *My location*.
 - **Speed per connection on Windows needs administrator rights.** Without them, the app shows the speed of each network interface. Totals start when NetEarth first sees a connection.
 - **UDP is missing on Windows.** Windows does not record who a UDP socket talks to. This includes HTTP/3, which many browsers use.
 - **Some processes show as unavailable on Linux.** Without root, Linux hides which process owns another user's connections.
@@ -60,9 +60,9 @@ The installers use last month's location files when this month's are not out yet
 | Windows Server 2025 x86_64, software Direct3D | Tested on every change |
 | macOS | No collector yet |
 
-On that Windows 11 laptop, with about 70 live connections, dragging the globe drew 66 frames per second and used about one CPU core. Left alone, the app used 7% to 28% of a core, depending on how often new connections opened, and about 130 MB of memory.
+On that Windows 11 laptop, v0.1.0 with about 70 live connections: dragging the globe drew 66 frames per second and used about one CPU core. Left alone, the app used 7% to 28% of a core, depending on how often new connections opened, and about 130 MB of memory.
 
-On the Ubuntu machine (2 CPUs, no GPU) the app used about 59% of one CPU core and 190 MB of memory over 30 seconds with nobody touching it. Most of that is drawing in software.
+On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core and 200 MB of memory over 20 seconds with nobody touching it. Most of that is drawing in software.
 
 ## Develop
 
