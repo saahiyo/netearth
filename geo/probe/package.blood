@@ -1,0 +1,9 @@
+/// `blood run geo.probe.main -- CITY.mmdb ASN.mmdb IP...`: looks addresses up, for checking the reader.
+Package {
+    name: "geo.probe"
+    version: "0.1.0"
+    entry: "geo.probe.main"
+    caps: [.Env, .Stdio]
+    ffi: .Some { value: Ffi {} }
+    deps: [Dep { name: "core" }, Dep { name: "geo" }]
+}

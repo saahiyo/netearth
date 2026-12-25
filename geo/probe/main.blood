@@ -1,0 +1,42 @@
+namespace geo.probe
+
+fn parse_v4(s: str) -> core.Ip {
+    let v: u32 = 0
+    for p in s.split(".") { v = (v << 8u32) | (std.num.parse_u64(p) ?? 0).to_u32() }
+    core.Ip.from_v4(v)
+}
+
+/// 32 hex digits, network order.
+fn parse_v6(s: str) -> core.Ip {
+    let hi: u64 = 0
+    let lo: u64 = 0
+    for i in 0..32u64 {
+        let c = s.byte(i).to_u64()
+        let d = if c >= 97 { c - 87 } else { c - 48 }
+        if i < 16 { hi = (hi << 4u64) | d } else { lo = (lo << 4u64) | d }
+    }
+    core.Ip.from_v6(hi, lo)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
+        try {
+            let args = std.os.args()
+            if args.len() < 3 { return 2 }
+            let city = std.os.mmap_ro(args[0])?
+            defer { std.ReadMap.close(move city) ?? () }
+            let asn = std.os.mmap_ro(args[1])?
+            defer { std.ReadMap.close(move asn) ?? () }
+            let .Some(c) = geo.Db.open(city.view_of()) else { return 3 }
+            let .Some(a) = geo.Db.open(asn.view_of()) else { return 3 }
+            for i in 2..args.len() {
+                let ip = if args[i].len() == 32 { parse_v6(args[i]) } else { parse_v4(args[i]) }
+                let line = "${args[i]}"
+                if c.place(city.view_of(), ip) is .Some(p) { line.push("|${p.city}|${p.country}|${p.iso}|${(p.lat * 10000.0).to_i64()}|${(p.lon * 10000.0).to_i64()}") } else { line.push("|none") }
+                if a.network(asn.view_of(), ip) is .Some(n) { line.push("|${n.asn}|${n.org}") } else { line.push("|none") }
+                std.sys.Stdio.write_out("${line}\n")?
+            }
+            0
+        } catch { _ => 1 }
+    }
+}

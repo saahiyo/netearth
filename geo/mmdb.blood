@@ -123,7 +123,7 @@ fn item(b: [u8], base: u64, at: u64, ix: u64) -> Option<u64> {
 fn string(b: [u8], base: u64, at: u64) -> Option<str> {
     let .Some(h) = head(b, base, at) else { return .None }
     if h.kind != T_STRING || h.at > b.len() || h.size > b.len() - h.at { return .None }
-    let s = str.from_utf8(b[h.at..h.at + h.size]) ?? ""
+    let s = str.from_utf8(b[h.at..h.at + h.size].to_vec()) ?? ""
     if s.is_empty() { .None } else { .Some(s) }
 }
 
