@@ -9,6 +9,8 @@ pub struct Row {
     pub pid: Option<u64>
     pub proto: str
     pub remote: str
+    /// The remote address is on the public internet.
+    pub public: bool
     pub local: str
     pub state: str
     pub phase: core.Phase
@@ -29,7 +31,7 @@ pub struct Row {
 pub fn row_of(c: core.Conn, located: Map<core.Ip, app.Located>) -> app.Row {
     let r = app.Row {
         id: c.id, process: "", pid: .None, proto: if c.key.proto is .Tcp { "TCP" } else { "UDP" }
-        remote: c.key.remote.text(), local: c.key.local.text(), state: c.state.label(), phase: c.phase
+        remote: c.key.remote.text(), public: c.key.remote.ip.class() is .Public, local: c.key.local.text(), state: c.state.label(), phase: c.phase
         city: "", country: "", iso: "", org: "", asn: 0, place: .None
         down_bps: c.down_bps, up_bps: c.up_bps, traffic: c.traffic
         age_s: (c.last_ns - c.first_ns) / 1_000_000_000, preexisting: c.preexisting
@@ -50,19 +52,10 @@ pub fn row_of(c: core.Conn, located: Map<core.Ip, app.Located>) -> app.Row {
 @derive(Copy, Eq, Show)
 pub enum SortBy { Process, Remote, Country, State, Down, Up, Age }
 
-fn lower(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
-    }
-    out
-}
-
-/// Every word of `query` must appear in some field, ignoring ASCII case.
+/// Every word of `query` must appear in some field, ignoring case.
 pub fn Row.matches(r: app.Row, query: str) -> bool {
-    let hay = lower("${r.process} ${r.pid ?? 0} ${r.proto} ${r.remote} ${r.local} ${r.state} ${r.city} ${r.country} ${r.org}")
-    for word in lower(query).split(" ") {
+    let hay = std.text.lower("${r.process} ${r.pid ?? 0} ${r.proto} ${r.remote} ${r.local} ${r.state} ${r.city} ${r.country} ${r.org}")
+    for word in std.text.lower(query).split(" ") {
         if !word.is_empty() && !hay.contains(word) { return false }
     }
     true
@@ -70,7 +63,7 @@ pub fn Row.matches(r: app.Row, query: str) -> bool {
 
 fn before(a: app.Row, b: app.Row, by: app.SortBy) -> bool {
     match by {
-        .Process => lower(a.process) < lower(b.process)
+        .Process => std.text.lower(a.process) < std.text.lower(b.process)
         .Remote => a.remote < b.remote
         .Country => a.country < b.country
         .State => a.state < b.state
@@ -124,10 +117,7 @@ pub fn group(rows: [app.Row], key: fn(app.Row) -> str) -> Vec<app.Group> {
 fn csv(s: str) -> str {
     let out = "\""
     if s.len() > 0 && (s.byte(0) == '=' || s.byte(0) == '+' || s.byte(0) == '-' || s.byte(0) == '@') { out.push("'") }
-    for i in 0..s.len() {
-        if s.byte(i) == '"' { out.push("\"") }
-        out.push_byte(s.byte(i))
-    }
+    out.push(s.replace("\"", "\"\""))
     out.push("\"")
     out
 }
