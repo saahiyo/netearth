@@ -4,6 +4,10 @@ namespace app
 pub struct Snapshot {
     pub live: Vec<core.Conn>
     pub closed: Vec<core.Conn>
+    /// Lookups for the public addresses in `live` and `closed`.
+    pub located: Map<core.Ip, app.Located>
+    pub has_city: bool
+    pub has_asn: bool
     pub rates: Vec<core.IfaceRate>
     /// False when the kernel refused per-connection counters.
     pub per_conn: bool
@@ -16,8 +20,15 @@ pub struct Snapshot {
 pub const KEEP_CLOSED: u64 = 2000
 
 /// Samples until `ch` closes. A full channel drops the snapshot: the next one supersedes it.
-pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
+pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
     let t = core.Tracker.new(KEEP_CLOSED)
+    let city = map_db(dir, "city.mmdb")
+    defer { std.ReadMap.close(move city) ?? () }
+    let asn = map_db(dir, "asn.mmdb")
+    defer { std.ReadMap.close(move asn) ?? () }
+    let city_db = geo.Db.open(city.view_of())
+    let asn_db = geo.Db.open(asn.view_of())
+    let cache: Map<core.Ip, app.Located> = Map.new()
     let prev: Vec<core.Iface> = []
     let prev_ns: u64 = 0
     loop {
@@ -27,12 +38,16 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64) needs { st
         let per_conn = counters is .Some(_)
         for c in counters ?? [] { s.traffic.insert(c.inode, core.Traffic { sent: c.sent, received: c.received }) }
         t.observe(s, start)
+        locate(t.live, city.view_of(), city_db, asn.view_of(), asn_db, mut cache)
         let rates = core.iface_rates(prev, s.ifaces, start - prev_ns)
         prev = s.ifaces.clone()
         prev_ns = start
         let snap = app.Snapshot {
             live: t.live.clone()
             closed: t.closed.clone()
+            located: cache.clone()
+            has_city: city_db is .Some(_)
+            has_asn: asn_db is .Some(_)
             rates
             per_conn
             at_ns: start
