@@ -16,7 +16,7 @@ test "search needs every word and ignores case" {
 
 test "a quoted name matches only that whole name" {
     let nigeria = sample_row(1, "node", "Nigeria", .None)
-    assert nigeria.matches("niger") && nigeria.matches(exactly("Nigeria")) && nigeria.matches(exactly("node"))
+    assert nigeria.matches("niger") && nigeria.matches(exactly("Nigeria")) && nigeria.matches(exactly("NODE"))
     assert !nigeria.matches(exactly("Niger")) && sample_row(2, "node", "Niger", .None).matches(exactly("Niger"))
 }
 
