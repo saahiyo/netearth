@@ -15,6 +15,8 @@ const EDGE: f32 = 20.0
 const SIDE_W: f32 = 176.0
 const BLOCK_W: f32 = 300.0
 const DRAWER_H: f32 = 330.0
+/// Narrower windows drop the totals and open the table from the map controls.
+const TOTALS_FROM: f32 = 1080.0
 
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
@@ -50,7 +52,7 @@ fn overview(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
         drawer(s, w, h, mut v)
     } else {
         v.col("left", spot(EDGE, h - 366.0)) { mut v => live_block(s, mut v) }
-        if w >= 1080.0 { v.col("right", spot(w - BLOCK_W - EDGE, h - 196.0)) { mut v => totals(s, mut v) } }
+        if w >= TOTALS_FROM { v.col("right", spot(w - BLOCK_W - EDGE, h - 196.0)) { mut v => totals(s, mut v) } }
         controls(s, w, h, mut v)
     }
     selection(s, w, h, mut v)
@@ -146,8 +148,9 @@ fn link(mut v: ui.View<app.Msg>, key: str, label: str, w: f32, size: f32, on: bo
 }
 
 fn controls(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
-    let bar_w: f32 = 372.0
-    v.col("controls", spot((w - bar_w) * 0.5, h - 70.0)) { mut v =>
+    let narrow = w < TOTALS_FROM
+    let bar_w: f32 = if narrow { 428.0 } else { 372.0 }
+    v.col("controls", spot(if narrow { w - bar_w - EDGE } else { (w - bar_w) * 0.5 }, h - 70.0)) { mut v =>
         v.row("bar", ui.Box { w: .Fixed { pt: bar_w }, h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets.xy(4.0, 0.0), style: card(mut v, 18.0) }) { mut v =>
             control(mut v, "out", "−", 36.0, false, .Zoom { by: 0.8 })
             control(mut v, "in", "+", 36.0, false, .Zoom { by: 1.25 })
@@ -155,6 +158,7 @@ fn controls(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
             control(mut v, "flat", if s.settings.flat { "Globe" } else { "Flat map" }, 74.0, false, .ToggleFlat)
             control(mut v, "heat", "Heatmap", 74.0, s.settings.heat, .ToggleHeat)
             control(mut v, "home", "My location", 86.0, s.placing, .PlaceHome)
+            if narrow { control(mut v, "table", "Table", 56.0, false, .ToggleTable) }
         }
         v.col("fine", ui.Box { w: .Fixed { pt: bar_w }, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text_box("t", "Approximate locations by DB-IP (db-ip.com). Lines are not routes.", .Fill, .Fixed { pt: 14.0 }, v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(10.5, ui.FACE_REGULAR, .Center) }))
