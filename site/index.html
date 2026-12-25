@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetEarth: see where your internet goes</title>
+<meta name="description" content="A free desktop app for Windows and Linux that shows your computer's network connections on a globe.">
+<meta name="theme-color" content="#090C10">
+<meta property="og:title" content="NetEarth">
+<meta property="og:description" content="See where your internet goes. Free for Windows and Linux.">
+<meta property="og:image" content="https://saahiyo.github.io/netearth/social.png">
+<meta property="og:url" content="https://saahiyo.github.io/netearth/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="28" height="28">NetEarth</a>
+  <nav aria-label="Main">
+    <a href="#app">The app</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/saahiyo/netearth">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="globe">
+      <canvas id="globe" role="img" aria-label="A globe with arcs from one city to example cities around the world"></canvas>
+      <span class="place" id="place" hidden></span>
+    </div>
+    <div class="pitch">
+      <h1>See where your internet goes.</h1>
+      <p>NetEarth puts your computer’s connections on a globe and names the app behind each one.</p>
+      <div class="get">
+        <a class="button" id="download" href="https://github.com/saahiyo/netearth/releases/latest/download/netearth-windows-x86_64.zip">
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path class="arrow" d="M10 3v9M6 8.5l4 4 4-4"/><path d="M3.5 13v2.5a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V13"/></svg>
+          <span>Download for Windows</span>
+        </a>
+        <a class="quiet" id="other" href="#install" data-os="linux">Get it for Linux</a>
+      </div>
+      <p class="fine" id="note" aria-live="polite">Free and open source. 1 MB, for Windows 10 and 11.</p>
+    </div>
+    <p class="hint">Example connections. Drag the globe to turn it.</p>
+  </section>
+
+  <section class="tour" id="app">
+    <h2>Which app is talking, and to where.</h2>
+    <div class="stage">
+      <div class="points">
+        <button type="button" aria-pressed="true" data-box="30.5 14 37 50">
+          <strong>The globe</strong>
+          <span>Each arc is a live connection. New ones light up in amber. Switch to a flat map or a heatmap when you like.</span>
+        </button>
+        <button type="button" aria-pressed="false" data-box="13 71.5 65 26.5">
+          <strong>The list</strong>
+          <span>App, address, place, speed and age, updated every second. Search it, sort it, or export it to CSV or JSON.</span>
+        </button>
+        <button type="button" aria-pressed="false" data-box="79 6 21 75">
+          <strong>The totals</strong>
+          <span>Two minutes of traffic, your top countries and busiest apps, and what just opened or closed.</span>
+        </button>
+      </div>
+      <div class="shot" id="shot">
+        <img src="app.webp" width="1440" height="900" loading="lazy" alt="NetEarth showing a globe with arcs to several countries, a table of connections by app, and traffic totals">
+        <i class="ring" id="ring"></i>
+      </div>
+    </div>
+  </section>
+
+  <section class="private">
+    <h2>It looks everything up on your computer, and sends nothing.</h2>
+    <div>
+      <p>Locations come from a database stored on your computer. There is no account and no tracking.</p>
+      <p id="zone">NetEarth doesn’t ask a service where you are. It starts the arcs from your time zone’s main city.</p>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Install it</h2>
+    <div class="tabs" role="tablist" aria-label="Operating system">
+      <button type="button" role="tab" id="tab-windows" aria-controls="windows" aria-selected="true">Windows</button>
+      <button type="button" role="tab" id="tab-linux" aria-controls="linux" aria-selected="false" tabindex="-1">Linux</button>
+    </div>
+    <div class="panel" id="windows" role="tabpanel" aria-labelledby="tab-windows">
+      <ol>
+        <li><a href="https://github.com/saahiyo/netearth/releases/latest/download/netearth-windows-x86_64.zip">Download the ZIP</a> and extract it.</li>
+        <li>Open PowerShell in the extracted folder and run:
+          <div class="code"><code>powershell -ExecutionPolicy Bypass -File install.ps1</code><button type="button" class="copy">Copy</button></div></li>
+        <li>Open NetEarth from the Start menu.</li>
+      </ol>
+      <p class="fine">The installer also downloads about 65 MB of location data. The app isn’t signed yet, so Windows may show a warning.</p>
+    </div>
+    <div class="panel" id="linux" role="tabpanel" aria-labelledby="tab-linux">
+      <ol>
+        <li>Install the <a href="https://github.com/saahiyo/netearth#linux-x86_64">requirements in the README</a>. NetEarth is built on your computer, so it needs the BloodLang compiler.</li>
+        <li>Get the code and run the installer:
+          <div class="code"><code>git clone https://github.com/saahiyo/netearth.git
+cd netearth
+./install.sh</code><button type="button" class="copy">Copy</button></div></li>
+        <li>Open NetEarth from your app menu.</li>
+      </ol>
+      <p class="fine">The installer also downloads about 65 MB of location data.</p>
+    </div>
+  </section>
+
+  <section class="know">
+    <h2>Good to know</h2>
+    <div>
+      <details><summary>How accurate are the locations?</summary><p>They are approximate, and can be wrong by a city or even a country. Arcs join two places. They don’t show the route your data takes.</p></details>
+      <details><summary>Does it need administrator rights?</summary><p>No. On Windows, though, speed per connection only shows if you run NetEarth as administrator. Without that, you see the speed of each network adapter.</p></details>
+      <details><summary>Does it show every connection?</summary><p>Not quite. It checks once a second, so very short connections can be missed. Windows also doesn’t record who UDP connections talk to, which leaves out some browser traffic.</p></details>
+      <details><summary>Will it run on a Mac?</summary><p>Not yet. NetEarth runs on Windows and Linux.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>NetEarth is free under the <a href="https://github.com/saahiyo/netearth/blob/main/LICENSE">MIT License</a>.</span>
+  <span>Location data by <a href="https://db-ip.com">DB-IP</a>. Map by Natural Earth.</span>
+</footer>
+</body>
+</html>

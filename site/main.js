@@ -1,0 +1,259 @@
+import { LAND, ZONES } from './data.js'
+
+const $ = (id) => document.getElementById(id)
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+document.documentElement.classList.add('js')
+
+// Where the arcs start: the visitor's time zone, read in the browser, as the app does.
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const home = ZONES[zone] ?? [-9, 39]
+if (ZONES[zone]) {
+  // Browsers still report some cities by their former names.
+  const renamed = { Calcutta: 'Kolkata', Saigon: 'Ho Chi Minh City', Katmandu: 'Kathmandu', Rangoon: 'Yangon' }
+  const name = zone.split('/').pop().replaceAll('_', ' ')
+  const city = renamed[name] ?? name
+  $('zone').textContent = `NetEarth doesn’t ask a service where you are. It starts the arcs from your time zone’s main city. This page does the same: your browser is set to ${city} time, so the globe above starts there.`
+}
+
+const CITIES = [
+  ['Singapore', 104, 1], ['Frankfurt', 9, 50], ['São Paulo', -47, -24], ['Ashburn', -77, 39], ['Tokyo', 140, 36],
+  ['Cape Town', 18, -34], ['Mumbai', 73, 19], ['Sydney', 151, -34], ['Dublin', -6, 53], ['Los Angeles', -118, 34], ['Nairobi', 37, -1],
+].filter(([, lon, lat]) => Math.hypot(lon - home[0], lat - home[1]) > 8)
+
+const RAD = Math.PI / 180
+const unit = (lon, lat) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)]
+const land = []
+for (let i = 0; i < LAND.length; i += 2) land.push(unit(LAND[i] / 10, LAND[i + 1] / 10))
+
+function route(a, b) {
+  const angle = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])))
+  return Array.from({ length: 49 }, (_, i) => {
+    const t = i / 48
+    const u = Math.sin(angle * (1 - t)) / Math.sin(angle)
+    const v = Math.sin(angle * t) / Math.sin(angle)
+    const h = 1 + 0.16 * angle * 4 * t * (1 - t) / 1.6
+    return [0, 1, 2].map((k) => (a[k] * u + b[k] * v) * h)
+  })
+}
+const start = unit(...home)
+const arcs = CITIES.map(([name, lon, lat], i) => ({ name, end: unit(lon, lat), path: route(start, unit(lon, lat)), born: 400 + i * 260 }))
+
+const canvas = $('globe')
+const g = canvas.getContext('2d')
+const label = $('place')
+let size = 0
+let lon = home[0] + 6
+let lat = Math.max(-35, Math.min(35, home[1] * 0.8))
+let spin = 0
+let tilt = 0
+let held = null
+let mouse = null
+let seen = true
+let frame = 0
+let last = 0
+const began = performance.now()
+
+function resize() {
+  const ratio = Math.min(devicePixelRatio, 2)
+  size = canvas.clientWidth
+  canvas.width = canvas.height = Math.round(size * ratio)
+  g.setTransform(ratio, 0, 0, ratio, 0, 0)
+  wake()
+}
+
+function draw(now) {
+  const r = size * 0.4
+  const c = size / 2
+  const [sa, ca, sb, cb] = [Math.sin(lon * RAD), Math.cos(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD)]
+  const see = (p) => {
+    const f = p[0] * ca + p[1] * sa
+    return [c + r * (p[1] * ca - p[0] * sa), c - r * (p[2] * cb - f * sb), f * cb + p[2] * sb]
+  }
+  g.clearRect(0, 0, size, size)
+  const glow = g.createRadialGradient(c, c, r * 0.96, c, c, r * 1.1)
+  glow.addColorStop(0, 'rgb(56 217 197 / .1)')
+  glow.addColorStop(1, 'rgb(56 217 197 / 0)')
+  g.fillStyle = glow
+  g.fillRect(0, 0, size, size)
+  g.fillStyle = '#0c1117'
+  g.strokeStyle = 'rgb(56 217 197 / .4)'
+  g.lineWidth = 1
+  g.beginPath()
+  g.arc(c, c, r, 0, 7)
+  g.fill()
+  g.stroke()
+
+  // Three passes, brighter toward the viewer, so the colour changes only three times.
+  const dots = [[], [], []]
+  for (const p of land) {
+    const q = see(p)
+    if (q[2] > 0.03) dots[q[2] > 0.66 ? 2 : q[2] > 0.33 ? 1 : 0].push(q)
+  }
+  const d = Math.max(1.3, r / 210)
+  dots.forEach((set, i) => {
+    g.fillStyle = `rgb(148 163 184 / ${[0.35, 0.62, 0.92][i]})`
+    for (const q of set) g.fillRect(q[0] - d / 2, q[1] - d / 2, d, d)
+  })
+
+  let near = null
+  for (const a of arcs) {
+    const age = still.matches ? 1e9 : now - began - a.born
+    if (age < 0) continue
+    const grown = 1 - Math.pow(1 - Math.min(1, age / 1100), 3)
+    const pulse = still.matches ? -1 : (age / 2600) % 1.6
+    const pts = a.path.map(see)
+    const hot = mouse && Math.hypot(...see(a.end).slice(0, 2).map((v, k) => v - mouse[k])) < 18 && see(a.end)[2] > 0
+    if (hot) near = a
+    g.lineWidth = hot ? 2.2 : 1.4
+    for (let i = 1; i < pts.length; i++) {
+      const t = i / 48
+      if (t > grown) break
+      const [p, q] = [pts[i - 1], pts[i]]
+      if (q[2] < 0 && Math.hypot(q[0] - c, q[1] - c) < r) continue
+      const lit = Math.max(0, 1 - Math.abs(t - pulse) * 9)
+      g.strokeStyle = `rgb(56 217 197 / ${hot ? 0.95 : 0.34 + 0.6 * lit})`
+      g.beginPath()
+      g.moveTo(p[0], p[1])
+      g.lineTo(q[0], q[1])
+      g.stroke()
+    }
+    const e = see(a.end)
+    if (e[2] > 0 && grown > 0.98) {
+      const ring = Math.min(1, (age - 700) / 1200)
+      if (ring < 1) { g.strokeStyle = `rgb(245 185 66 / ${1 - ring})`; g.beginPath(); g.arc(e[0], e[1], 4 + 18 * ring, 0, 7); g.stroke() }
+      g.fillStyle = ring < 1 ? '#f5b942' : '#38d9c5'
+      g.beginPath()
+      g.arc(e[0], e[1], hot ? 5.5 : 3.6, 0, 7)
+      g.fill()
+    }
+  }
+  const h = see(start)
+  if (h[2] > 0) {
+    g.fillStyle = 'rgb(96 165 250 / .22)'
+    g.beginPath(); g.arc(h[0], h[1], 11, 0, 7); g.fill()
+    g.fillStyle = '#60a5fa'
+    g.beginPath(); g.arc(h[0], h[1], 4.5, 0, 7); g.fill()
+  }
+  label.hidden = !near || !!held
+  if (near) {
+    const e = see(near.end)
+    label.textContent = near.name
+    label.style.transform = `translate(${e[0] + 12}px, ${e[1] - 34}px)`
+  }
+}
+
+function tick(now) {
+  frame = 0
+  const dt = Math.min(50, now - last)
+  last = now
+  if (!held && !still.matches) {
+    lon += (spin + (mouse ? 0 : 0.0032)) * dt
+    lat = Math.max(-70, Math.min(70, lat + tilt * dt))
+    spin *= Math.pow(0.996, dt)
+    tilt *= Math.pow(0.996, dt)
+  }
+  draw(now)
+  if (seen && !still.matches) wake()
+}
+function wake() { if (!frame) frame = requestAnimationFrame(tick) }
+
+const at = (e) => { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }
+canvas.addEventListener('pointerdown', (e) => {
+  held = { x: e.clientX, y: e.clientY, t: e.timeStamp }
+  spin = tilt = 0
+  canvas.setPointerCapture(e.pointerId)
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') mouse = at(e)
+  if (held) {
+    const k = 0.32 * 450 / size
+    const [dx, dy, dt] = [e.clientX - held.x, e.clientY - held.y, Math.max(1, e.timeStamp - held.t)]
+    lon -= dx * k
+    lat = Math.max(-70, Math.min(70, lat + dy * k))
+    spin = Math.max(-0.4, Math.min(0.4, -dx * k / dt))
+    tilt = Math.max(-0.2, Math.min(0.2, dy * k / dt))
+    held = { x: e.clientX, y: e.clientY, t: e.timeStamp }
+  }
+  wake()
+})
+const drop = (e) => { if (held && e.timeStamp - held.t > 60) spin = tilt = 0; held = null; wake() }
+canvas.addEventListener('pointerup', drop)
+canvas.addEventListener('pointercancel', drop)
+canvas.addEventListener('pointerleave', () => { mouse = null; wake() })
+new ResizeObserver(resize).observe(canvas)
+new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake() }).observe(canvas)
+still.addEventListener('change', wake)
+
+addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 24), { passive: true })
+
+// Tour: a ring on wide screens, a close-up on narrow ones.
+const points = [...document.querySelectorAll('.points button')]
+const shot = $('shot')
+const narrow = matchMedia('(max-width: 860px)')
+function show(b) {
+  for (const p of points) p.setAttribute('aria-pressed', p === b)
+  const [x, y, w, h] = b.dataset.box.split(' ').map(Number)
+  Object.assign($('ring').style, { left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` })
+  const img = shot.firstElementChild
+  if (!narrow.matches) { img.style.transform = ''; return }
+  const [W, H] = [shot.clientWidth, shot.clientHeight]
+  const tall = W * 900 / 1440
+  const s = Math.max(H / tall, Math.min(W / (W * w / 100), H / (tall * h / 100)))
+  const fit = (v, room, full) => Math.max(room - full, Math.min(0, v))
+  img.style.transform = `translate(${fit(W / 2 - s * W * (x + w / 2) / 100, W, s * W)}px, ${fit(H / 2 - s * tall * (y + h / 2) / 100, H, s * tall)}px) scale(${s})`
+}
+for (const p of points) {
+  p.addEventListener('click', () => show(p))
+  p.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') show(p) })
+}
+const again = () => show(points.find((p) => p.getAttribute('aria-pressed') === 'true'))
+new ResizeObserver(again).observe(shot)
+
+// Install tabs
+const tabs = [...document.querySelectorAll('[role=tab]')]
+function pick(os) {
+  for (const t of tabs) {
+    const on = t.id === `tab-${os}`
+    t.setAttribute('aria-selected', on)
+    t.tabIndex = on ? 0 : -1
+    $(t.getAttribute('aria-controls')).hidden = !on
+  }
+}
+for (const t of tabs) {
+  t.addEventListener('click', () => pick(t.getAttribute('aria-controls')))
+  t.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    const other = tabs.find((o) => o !== t)
+    pick(other.getAttribute('aria-controls'))
+    other.focus()
+  })
+}
+
+const main = $('download')
+const other = $('other')
+const onLinux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+pick(onLinux ? 'linux' : 'windows')
+if (onLinux) {
+  const zip = main.href
+  main.href = '#install'
+  main.lastElementChild.textContent = 'Install on Linux'
+  other.href = zip
+  other.textContent = 'Download for Windows'
+  $('note').textContent = 'Free and open source. Builds on your computer.'
+} else {
+  main.addEventListener('click', () => { $('note').innerHTML = 'Next, extract the ZIP and <a href="#install">run the installer</a>.' })
+  other.addEventListener('click', () => pick('linux'))
+}
+
+for (const b of document.querySelectorAll('.copy')) {
+  let timer
+  b.addEventListener('click', async () => {
+    let ok = true
+    try { await navigator.clipboard.writeText(b.previousElementSibling.textContent) } catch { ok = false }
+    b.textContent = ok ? 'Copied' : 'Select it'
+    b.classList.toggle('done', ok)
+    if (!ok) getSelection().selectAllChildren(b.previousElementSibling)
+    clearTimeout(timer)
+    timer = setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done') }, 1800)
+  })
+}
