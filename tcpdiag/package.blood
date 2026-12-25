@@ -1,0 +1,7 @@
+/// Reads the kernel's own TCP byte counters over `NETLINK_SOCK_DIAG`. Separate from `core` so that
+/// only this package can open a socket, and that socket can only reach the local kernel.
+Package {
+    name: "tcpdiag"
+    version: "0.1.0"
+    ffi: .Some { value: Ffi {} }
+}

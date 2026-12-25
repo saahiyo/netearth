@@ -1,0 +1,33 @@
+namespace tcpdiag
+
+priv const AF_NETLINK: i32 = 16
+priv const SOCK_RAW_CLOEXEC: i32 = 524291
+priv const NETLINK_SOCK_DIAG: i32 = 4
+
+/// Counters for every TCP socket the kernel reports, or `.None` when the kernel refuses.
+pub fn query() -> Option<Vec<tcpdiag.Counters>> needs { std.os.Libc } {
+    let out: Vec<tcpdiag.Counters> = []
+    for family in [2u8, 10u8] {
+        let ok = try { dump(family, mut out)? } catch { _ => false }
+        if !ok { return .None }
+    }
+    .Some(out)
+}
+
+priv fn dump(family: u8, mut out: Vec<tcpdiag.Counters>) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.Libc.socket(AF_NETLINK, SOCK_RAW_CLOEXEC, NETLINK_SOCK_DIAG)?
+    let owned = std.os.from_raw(fd)
+    defer { std.os.close(move owned) ?? () }
+    let _ = std.os.Libc.write(fd, request(family))?
+    let buf: Vec<u8> = []
+    for _ in 0..65536u64 { buf.push(0u8) }
+    loop {
+        let n = std.os.Libc.read(fd, mut buf)?
+        if n <= 0 { return false }
+        match parse(buf[..n.to_u64()], mut out) {
+            .More => {}
+            .Done => return true
+            .Failed => return false
+        }
+    }
+}

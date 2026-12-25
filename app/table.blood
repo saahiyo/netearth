@@ -26,6 +26,15 @@ fn cell(mut v: ui.View<app.Msg>, key: str, text: str, w: f32, ink: u32) {
     v.text_box(key, text, .Fixed { pt: w }, .Fixed { pt: 16.0 }, st)
 }
 
+fn rate_text(r: Option<u64>) -> str {
+    match r {
+        .None => "–"
+        .Some(b) => if b >= 1_000_000 { "${b / 1_000_000}.${b / 100_000 % 10} MB/s" }
+            else if b >= 1000 { "${b / 1000}.${b / 100 % 10} KB/s" }
+            else { "${b} B/s" }
+    }
+}
+
 fn table(snap: app.Snapshot, mut v: ui.View<app.Msg>) {
     let title = v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
     v.text("title", "${snap.live.len()} live connections, ${snap.closed.len()} recently closed", title)
@@ -41,7 +50,9 @@ fn table(snap: app.Snapshot, mut v: ui.View<app.Msg>) {
                 }
                 cell(mut v, "proto", if c.key.proto is .Tcp { "TCP" } else { "UDP" }, 40.0, MUTED)
                 cell(mut v, "remote", c.key.remote.text(), 340.0, INK)
-                cell(mut v, "local", c.key.local.text(), 340.0, MUTED)
+                cell(mut v, "local", c.key.local.text(), 220.0, MUTED)
+                cell(mut v, "down", rate_text(c.down_bps), 90.0, INK)
+                cell(mut v, "up", rate_text(c.up_bps), 90.0, INK)
                 cell(mut v, "state", c.state.label(), 130.0, if c.phase is .New { AMBER } else { TEAL })
                 let age = (c.last_ns - c.first_ns) / 1_000_000_000
                 cell(mut v, "age", if c.preexisting { "≥ ${age}s" } else { "${age}s" }, 80.0, MUTED)

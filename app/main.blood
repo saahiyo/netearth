@@ -9,7 +9,7 @@ pub struct State {
 const SAMPLE_NS: u64 = 1_000_000_000
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks } {
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
         defer std.sync.Channel.release(move ch)
         scope {

@@ -1,7 +1,7 @@
 namespace core
 
 priv fn sample(ports: Vec<u32>) -> core.Sample {
-    let s = core.Sample { sockets: [], owners: Map.new(), ifaces: [], malformed: 0, unreadable: [] }
+    let s = core.Sample { sockets: [], owners: Map.new(), ifaces: [], traffic: Map.new(), malformed: 0, unreadable: [] }
     for p in ports {
         s.sockets.push(core.Socket {
             key: core.SocketKey {
@@ -45,4 +45,33 @@ test "a socket entering time wait stays one connection" {
     t.observe(s, 2_000_000_000)
     assert t.live.len() == 1 && t.closed.len() == 0
     assert t.live[0].id == 1 && t.live[0].state == core.State.TimeWait
+}
+
+test "rates come from counter deltas, and survive the final sample" {
+    let t = core.Tracker.new(10)
+    let a = sample([5])
+    a.traffic.insert(5, core.Traffic { sent: 100, received: 1000 })
+    t.observe(a, 1_000_000_000)
+    assert t.live[0].down_bps is .None
+    let b = sample([5])
+    b.traffic.insert(5, core.Traffic { sent: 300, received: 5000 })
+    t.observe(b, 3_000_000_000)
+    assert t.live[0].up_bps == .Some(100) && t.live[0].down_bps == .Some(2000)
+    t.observe(sample([]), 4_000_000_000)
+    assert t.closed[0].traffic == .Some(core.Traffic { sent: 300, received: 5000 })
+    assert t.closed[0].down_bps is .None
+}
+
+test "a connection without counters has no rate" {
+    let t = core.Tracker.new(10)
+    t.observe(sample([5]), 1_000_000_000)
+    t.observe(sample([5]), 2_000_000_000)
+    assert t.live[0].traffic is .None && t.live[0].up_bps is .None
+}
+
+test "interface rates ignore counter resets" {
+    let old = [core.Iface { name: "eth0", rx: 1000, tx: 500 }, core.Iface { name: "wg0", rx: 900, tx: 900 }]
+    let new = [core.Iface { name: "eth0", rx: 3000, tx: 600 }, core.Iface { name: "wg0", rx: 10, tx: 10 }]
+    let r = iface_rates(old, new, 2_000_000_000)
+    assert r.len() == 1 && r[0].name == "eth0" && r[0].down_bps == 1000 && r[0].up_bps == 50
 }
