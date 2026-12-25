@@ -1,0 +1,7 @@
+namespace core
+
+test "usage is read past a program name with spaces and brackets" {
+    let stat = "77 (net (a) b) S 1 2 3 4 5 6 7 8 9 10 150 50 0 0 20 0 9 0 1000 9999 88 7"
+    let .Some(u) = parse_usage(stat, "Name:\tx\nVmRSS:\t   2048 kB\n", "12.50 40.00\n", 5) else { assert false; return }
+    assert u.cpu_ns == 2_000_000_000 && u.memory == 2097152 && u.age_ns == 2_500_000_000 && u.at_ns == 5
+}

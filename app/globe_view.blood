@@ -72,30 +72,42 @@ fn disc(x: f32, y: f32, r: f32, sides: u64, mid: ui.Color, rim: ui.Color, mut ou
 fn ink(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
 
 /// A place on the globe with the connections that share it.
-pub struct Marker { pub lon: f64, pub lat: f64, pub count: u64, pub fresh: bool }
+/// `tint` is the colour of a chosen application, and `lane` tells apart several at one place.
+pub struct Marker { pub lon: f64, pub lat: f64, pub count: u64, pub fresh: bool, pub tint: Option<u64> = .None, pub lane: u64 = 0 }
 
 /// Half-degree cell shared by connections drawn as one marker.
 pub fn place_key(lon: f64, lat: f64) -> (i64, i64) { ((lon * 2.0).to_i64(), (lat * 2.0).to_i64()) }
 
-/// Places of the live connections matching `query`.
-pub fn markers(snap: app.Snapshot, query: str) -> Vec<app.Marker> {
+/// Places of the live connections on show, one for each chosen application there.
+pub fn markers(s: app.State, snap: app.Snapshot) -> Vec<app.Marker> {
     let out: Vec<app.Marker> = []
-    let at: Map<(i64, i64), u64> = Map.new()
+    let at: Map<(i64, i64, u64), u64> = Map.new()
+    let lanes: Map<(i64, i64), u64> = Map.new()
     for i in 0..snap.live {
         let r = snap.rows[i]
         let .Some((lon, lat)) = r.place else { continue }
-        if !r.matches(query) { continue }
+        if !s.shows(r) { continue }
+        let tint = tint_of(s.picks, r.process)
         let k = place_key(lon, lat)
+        let full = (k.0, k.1, tint ?? 99)
         let fresh = r.phase is .New
-        if at.lookup(k) is .Some(m) {
+        if at.lookup(full) is .Some(m) {
             out[m].count += 1
             if fresh { out[m].fresh = true }
         } else {
-            at.insert(k, out.len())
-            out.push(app.Marker { lon, lat, count: 1, fresh })
+            let lane = lanes.lookup(k) ?? 0
+            lanes.insert(k, lane + 1)
+            at.insert(full, out.len())
+            out.push(app.Marker { lon, lat, count: 1, fresh, tint, lane })
         }
     }
     out
+}
+
+/// How far the arc in a lane bows: 1 for the first, then alternately more and less.
+fn spread(lane: u64) -> f32 {
+    let step = 0.45 * ((lane + 1) / 2).to_f32()
+    if lane % 2 == 1 { 1.0 + step } else { 1.0 - step }
 }
 
 /// The active projection, so markers, arcs and picking treat the globe and flat map alike.
@@ -134,7 +146,7 @@ fn Lens.pick(l: Lens, x: f32, y: f32) -> Option<(f64, f64)> {
 }
 
 /// A cluster ready to draw; `lead` is the marker it sits on.
-struct Pin { x: f32, y: f32, count: u64, places: u64, lead: u64, fresh: bool }
+struct Pin { x: f32, y: f32, count: u64, places: u64, lead: u64, fresh: bool, tint: Option<u64> }
 
 const CLUSTER_GAP: f32 = 18.0
 
@@ -151,8 +163,12 @@ fn pins(l: Lens, marks: [app.Marker]) -> Vec<Pin> {
     let out: Vec<Pin> = []
     for c in globe.cluster(pts, weights, CLUSTER_GAP) {
         let fresh = false
-        for m in c.members { if marks[from[m]].fresh { fresh = true } }
-        out.push(Pin { x: c.x, y: c.y, count: c.weight, places: c.members.len(), lead: from[c.members[0]], fresh })
+        let tint = marks[from[c.members[0]]].tint
+        for m in c.members {
+            if marks[from[m]].fresh { fresh = true }
+            if marks[from[m]].tint != tint { tint = .None }
+        }
+        out.push(Pin { x: c.x, y: c.y, count: c.weight, places: c.members.len(), lead: from[c.members[0]], fresh, tint })
     }
     out
 }
@@ -268,7 +284,7 @@ fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Ve
         for m in marks {
             let .Some((x, y)) = l.at(m.lon, m.lat) else { continue }
             let r = 26.0 + 9.0 * std.f32.sqrt(m.count.to_f32())
-            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(ACCENT, 0.42 * look.heat), ink(ACCENT, 0.0), mut out)
+            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(tint_ink(m.tint, ACCENT), 0.42 * look.heat), ink(tint_ink(m.tint, ACCENT), 0.0), mut out)
         }
     }
 
@@ -284,15 +300,16 @@ fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Ve
                 if l.flat {
                     let (ax, ay) = l.cam.flat(l.scale, o.lon, o.lat)
                     let (bx, by) = l.cam.flat(l.scale, m.lon, m.lat)
-                    globe.flat_arc(ax, ay, bx, by, steps, mut arcs)
+                    globe.flat_arc(ax, ay, bx, by, steps, spread(m.lane), mut arcs)
                 } else {
-                    globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, mut arcs)
+                    globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, spread(m.lane), mut arcs)
                 }
                 let picked = chosen == .Some(place_key(m.lon, m.lat))
-                let hue = if m.fresh || picked { GLOW } else { ACCENT }
+                let around = tint_ink(m.tint, ACCENT)
+                let hue = if m.tint is .None && (m.fresh || picked) { GLOW } else { around }
                 let grown = s.growth(m)
                 for a in haze_spans(arcs, grown) {
-                    let haze = ink(ACCENT, (0.10 + 0.24 * std.f32.abs(a.glow - 0.5)) * drawn)
+                    let haze = ink(around, (0.10 + 0.24 * std.f32.abs(a.glow - 0.5)) * drawn)
                     ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
                 }
                 for a in arcs {
@@ -304,12 +321,12 @@ fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Ve
                 }
             }
         }
-        if l.at(o.lon, o.lat) is .Some(p) { dot_at(p.0, p.1, 3.2, INK, mut out) }
+        if l.at(o.lon, o.lat) is .Some(p) { dot_at(p.0, p.1, 3.2, INK, ACCENT, mut out) }
     }
     for p in pins(l, marks) {
         let beat = s.pulse(marks[p.lead])
         if beat > 0.0 { disc(p.x, p.y, pin_radius(p.count) * (4.0 + 6.0 * (1.0 - beat)), 28, ink(GLOW, 0.40 * beat), ink(ACCENT, 0.0), mut out) }
-        dot_at(p.x, p.y, pin_radius(p.count), if p.fresh { INK } else { GLOW }, mut out)
+        dot_at(p.x, p.y, pin_radius(p.count), if p.fresh || p.tint is .Some(_) { INK } else { GLOW }, tint_ink(p.tint, ACCENT), mut out)
     }
     if s.selected is .Some(q) {
         if l.at(q.lon, q.lat) is .Some(p) {
@@ -349,8 +366,8 @@ fn State.pulse(s: app.State, m: app.Marker) -> f32 {
     if age >= PULSE_NS { 0.0 } else { 1.0 - age.to_f32() / PULSE_NS.to_f32() }
 }
 
-fn dot_at(x: f32, y: f32, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {
-    disc(x, y, r * 3.6, 20, ink(ACCENT, 0.55), ink(ACCENT, 0.0), mut out)
+fn dot_at(x: f32, y: f32, r: f32, hue: u32, around: u32, mut out: Vec<ui.engine.TriInst>) {
+    disc(x, y, r * 3.6, 20, ink(around, 0.55), ink(around, 0.0), mut out)
     disc(x, y, r, 16, ink(hue, 1.0), ink(hue, 0.85), mut out)
 }
 
@@ -376,14 +393,14 @@ pub fn wheel_zoom(dy: f32) -> f64 {
 
 fn globe_panel(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let none: Vec<app.Marker> = []
-    let marks = match s.snap { .Some(snap) => markers(snap, s.query), .None => none }
+    let marks = match s.snap { .Some(snap) => markers(s, snap), .None => none }
     let l = lens(s, look, w, h)
     v.col("globe", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         v.tris(map_tris(s, look, marks, w, h))
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, .. } => .Send(.Grab { x: e.x, y: e.y })
-        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: if l.flat { l.scale } else { l.radius } }) } else { .Pass }
+        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: if l.flat { l.scale } else { l.radius } }) } else if s.immersed && s.now_ns - s.stirred_ns > 700_000_000 { .Send(.Stir) } else { .Pass }
         .Up { .. } => .Send(.Pick { spot: l.pick(e.x, e.y), hit: hit(l, marks, e.x, e.y) })
         .Cancel => .Send(.Drop)
         .Wheel { dy, .. } => .Send(.Zoom { by: wheel_zoom(dy), about: .Some(app.Anchor { x: e.x - l.cx, y: e.y - l.cy, size: if l.flat { w.to_f64() } else { l.radius } }) })

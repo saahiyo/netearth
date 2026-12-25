@@ -1,0 +1,77 @@
+/// What NetEarth itself costs: frames it really showed, processor time, memory and startup.
+namespace app
+
+/// Frames further apart than this belong to different movements.
+const PAUSE_NS: u64 = 150_000_000
+
+/// Counts frames the window handed to the screen. A still window shows none, so the rate covers
+/// only the time something was moving.
+pub struct Meter {
+    seen: u64 = 0
+    last_ns: u64 = 0
+    frames: u64 = 0
+    moving_ns: u64 = 0
+    worst_ns: u64 = 0
+    was: Option<core.Usage> = .None
+    /// Frames per second over the last second with movement in it, or `.None` while still.
+    pub fps: Option<f64> = .None
+    /// The longest wait between two frames in that second.
+    pub gap_ms: f64 = 0.0
+    /// Percent of one processor core.
+    pub cpu: Option<f64> = .None
+    pub memory: u64 = 0
+    /// From the program starting to its first frame, and to its first frame with connections.
+    pub opened_ms: Option<u64> = .None
+    pub ready_ms: Option<u64> = .None
+    /// One line a second, kept only when a log was asked for.
+    pub log: str = ""
+}
+
+/// Notes that the window has now shown `presented` frames in all.
+pub fn Meter.shown(mut m: app.Meter, presented: u64, now_ns: u64) {
+    if presented <= m.seen { return }
+    let gap = now_ns - m.last_ns
+    if m.seen > 0 && gap < PAUSE_NS {
+        m.frames += presented - m.seen
+        m.moving_ns += gap
+        if gap > m.worst_ns { m.worst_ns = gap }
+    }
+    m.seen = presented
+    m.last_ns = now_ns
+}
+
+/// Closes a second and reads off its figures.
+pub fn Meter.tick(mut m: app.Meter, usage: Option<core.Usage>) {
+    m.fps = if m.frames >= 3 { .Some(m.frames.to_f64() * 1_000_000_000.0 / m.moving_ns.to_f64()) } else { .None }
+    m.gap_ms = m.worst_ns.to_f64() / 1_000_000.0
+    m.frames = 0
+    m.moving_ns = 0
+    m.worst_ns = 0
+    let .Some(u) = usage else { return }
+    if m.was is .Some(b) {
+        if u.at_ns > b.at_ns && u.cpu_ns >= b.cpu_ns { m.cpu = .Some((u.cpu_ns - b.cpu_ns).to_f64() * 100.0 / (u.at_ns - b.at_ns).to_f64()) }
+    }
+    m.memory = u.memory
+    m.was = .Some(u)
+}
+
+fn tenths(v: f64) -> str {
+    let n = std.f64.round(v * 10.0).to_i64()
+    "${n / 10}.${n % 10}"
+}
+
+pub fn Meter.text(m: app.Meter) -> str {
+    let fps = match m.fps { .Some(f) => "${std.f64.round(f).to_i64()} fps", .None => "Still" }
+    let cpu = match m.cpu { .Some(c) => "${std.f64.round(c).to_i64()}% of a core", .None => "–" }
+    let opened = match m.opened_ms { .Some(t) => "opened in ${t} ms", .None => "–" }
+    "${fps}  ·  ${cpu}  ·  ${m.memory / 1_048_576} MB  ·  ${opened}"
+}
+
+/// The figures of the last second as a line of comma-separated values.
+pub fn Meter.line(m: app.Meter) -> str {
+    let n: fn(Option<u64>) -> str = { v => match v { .Some(x) => "${x}", .None => "" } }
+    let f: fn(Option<f64>) -> str = { v => match v { .Some(x) => tenths(x), .None => "" } }
+    "${f(m.fps)},${if m.fps is .Some(_) { tenths(m.gap_ms) } else { "" }},${f(m.cpu)},${m.memory},${n(m.opened_ms)},${n(m.ready_ms)}\n"
+}
+
+pub const LOG_HEAD: str = "fps,longest_gap_ms,cpu_percent_of_core,memory_bytes,opened_ms,ready_ms\n"

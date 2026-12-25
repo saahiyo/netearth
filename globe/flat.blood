@@ -47,10 +47,10 @@ pub fn World.flat_land(w: globe.World, c: globe.Camera, scale: f64, hw: f32, hh:
 }
 
 /// A raised curve between two places, going whichever way round is shorter on screen.
-pub fn flat_arc(ax: f32, ay: f32, bx: f32, by: f32, steps: u64, mut out: Vec<globe.Seg>) {
+pub fn flat_arc(ax: f32, ay: f32, bx: f32, by: f32, steps: u64, spread: f32, mut out: Vec<globe.Seg>) {
     if steps == 0 { return }
     let mx = (ax + bx) * 0.5
-    let my = (ay + by) * 0.5 - std.f32.abs(bx - ax) * 0.22
+    let my = (ay + by) * 0.5 - std.f32.abs(bx - ax) * 0.22 * spread
     let (x, y) = (ax, ay)
     for i in 1..steps + 1 {
         let t = i.to_f32() / steps.to_f32()
