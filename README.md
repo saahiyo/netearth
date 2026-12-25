@@ -1,6 +1,6 @@
 # NetEarth
 
-**See where your internet goes.** A Linux desktop app, written in [BloodLang](https://github.com/anomalyco/blood), that shows your computer's network connections on a globe.
+**See where your internet goes.** A desktop app for Windows and Linux, written in [BloodLang](https://github.com/anomalyco/blood), that shows your computer's network connections on a globe.
 
 ![NetEarth overview](docs/overview.png)
 
@@ -12,21 +12,40 @@ NetEarth reads connections and looks up locations on your computer. The app itse
 
 ## Install
 
+### Windows 10 or 11 (64-bit)
+
+1. Open the latest successful run under [Actions](https://github.com/saahiyo/netearth/actions) and download `netearth-windows-x86_64`.
+2. Extract it, then run this in PowerShell from that folder:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+This adds NetEarth to the Start menu and downloads about 65 MB of location data from DB-IP. The app is not signed, so Windows may warn you the first time.
+
+To build it yourself, install [BloodLang 0.0.23 for Windows](https://github.com/anomalyco/blood/blob/v0.0.23/docs/windows-bootstrap.md) and run `install.ps1` from this repository.
+
+### Linux (x86_64)
+
 You need:
 
-- Linux x86_64 with Vulkan
+- Vulkan
 - the BloodLang compiler, version 0.0.23
 - [wgpu-native](https://github.com/gfx-rs/wgpu-native) v29.0.1.1, with `libwgpu_native.so` in `/usr/local/lib`
 - development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig
 
-Then run `./install.sh`. It builds the app into `~/.local/bin`, adds a menu entry, and downloads about 65 MB of location data from DB-IP. Use `--no-data` to skip the download; if this month's files are not out yet, set `DBIP_MONTH=YYYY-MM`.
+Then run `./install.sh`. It builds the app into `~/.local/bin`, adds a menu entry, and downloads the location data.
+
+If this month's location files are not out yet, use `-Month YYYY-MM` on Windows or `DBIP_MONTH=YYYY-MM` on Linux. To skip them, use `-NoData` or `--no-data`.
 
 ## Good to know
 
 - **Locations are approximate.** They come from an IP database and can be wrong by a city or a country. Arcs join places; they are not network routes.
 - **Your own location** is your time zone's reference city, or wherever you set it with *Set my location*.
-- **Some processes show as unavailable.** Without root, Linux hides which process owns another user's connections.
-- **UDP has no speed.** Linux does not count bytes per UDP socket. Each interface's total does include UDP.
+- **Speed per connection on Windows needs administrator rights.** Without them, the app shows the speed of each network interface. Totals start when NetEarth first sees a connection.
+- **UDP is missing on Windows.** Windows does not record who a UDP socket talks to. This includes HTTP/3, which many browsers use.
+- **Some processes show as unavailable on Linux.** Without root, Linux hides which process owns another user's connections.
+- **UDP has no speed on Linux.** The system does not count bytes per UDP socket. Each interface's total does include UDP.
 - **Very short connections can be missed.** The app samples once a second.
 - **Hostnames are not shown.** Looking them up would send the addresses you connect to, to your DNS server.
 
@@ -37,18 +56,20 @@ Then run `./install.sh`. It builds the app into `~/.local/bin`, adds a menu entr
 | Ubuntu 22.04 x86_64, X11 display, software Vulkan | Tested |
 | Linux with a hardware GPU | Not tested |
 | Wayland | Not tested |
-| macOS, Windows | No collector yet |
+| Windows Server 2025 x86_64, software Direct3D | Tested on every change |
+| macOS | No collector yet |
 
-On the tested machine (2 CPUs, no GPU) the app used about 59% of one CPU core and 190 MB of memory over 30 seconds with nobody touching it. Most of that is drawing in software.
+On the Ubuntu machine (2 CPUs, no GPU) the app used about 59% of one CPU core and 190 MB of memory over 30 seconds with nobody touching it. Most of that is drawing in software.
 
 ## Develop
 
-`blood test core geo globe tcpdiag app` runs the tests, and `blood check app` checks the app. A bare `blood check` stops on a guide example inside the copied BloodLang UI package.
+`blood test core geo globe tcpdiag winnet app` runs the tests, and `blood check app` checks the app. A bare `blood check` stops on a guide example inside the copied BloodLang UI package.
 
 | Folder | Holds |
 |---|---|
 | `core` | Connection model, `/proc` reader, lifecycle tracking |
-| `tcpdiag` | Per-connection byte counts from the kernel |
+| `tcpdiag` | Per-connection byte counts from the Linux kernel |
+| `winnet` | Connections, processes, speeds and time zone from Windows |
 | `geo` | Location database reader |
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |
@@ -59,7 +80,7 @@ Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Credits
 
-[IP geolocation by DB-IP](https://db-ip.com), CC BY 4.0. Map shapes by Natural Earth, public domain.
+[IP geolocation by DB-IP](https://db-ip.com), CC BY 4.0. Map shapes by Natural Earth, public domain. Windows time zone names from Unicode CLDR.
 
 ## License
 
