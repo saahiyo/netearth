@@ -1,0 +1,100 @@
+namespace globe
+
+/// A point or direction; the unit sphere is the ground.
+@derive(Copy, Eq, Show)
+pub struct Vec3 { pub x: f32, pub y: f32, pub z: f32 }
+
+/// Degrees to a unit vector: x toward (0,0), y toward (90E,0), z toward the north pole.
+pub fn on_sphere(lon: f64, lat: f64) -> globe.Vec3 {
+    let r = 3.141592653589793f64 / 180.0
+    let c = std.f64.cos(lat * r)
+    globe.Vec3 { x: (c * std.f64.cos(lon * r)).to_f32(), y: (c * std.f64.sin(lon * r)).to_f32(), z: std.f64.sin(lat * r).to_f32() }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Camera {
+    /// The place at the centre of the view, in degrees.
+    pub lon: f64 = 0.0
+    pub lat: f64 = 20.0
+    pub zoom: f64 = 1.0
+}
+
+pub const MIN_ZOOM: f64 = 0.7
+pub const MAX_ZOOM: f64 = 8.0
+
+fn wrap(lon: f64) -> f64 {
+    let v = lon
+    while v > 180.0 { v -= 360.0 }
+    while v < -180.0 { v += 360.0 }
+    v
+}
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 { if v < lo { lo } else if v > hi { hi } else { v } }
+
+/// Turns the globe by a drag in points, so ground at the centre follows the pointer.
+pub fn Camera.drag(c: globe.Camera, dx: f64, dy: f64, radius: f64) -> globe.Camera {
+    let k = 57.29577951308232 / (radius * c.zoom)
+    globe.Camera { lon: wrap(c.lon - dx * k), lat: clamp(c.lat + dy * k, -85.0, 85.0), zoom: c.zoom }
+}
+
+pub fn Camera.zoomed(c: globe.Camera, by: f64) -> globe.Camera {
+    globe.Camera { lon: c.lon, lat: c.lat, zoom: clamp(c.zoom * by, MIN_ZOOM, MAX_ZOOM) }
+}
+
+/// The camera `t` of the way to `to`, eased, going the short way round.
+pub fn Camera.toward(c: globe.Camera, to: globe.Camera, t: f64) -> globe.Camera {
+    let u = clamp(t, 0.0, 1.0)
+    let e = u * u * (3.0 - 2.0 * u)
+    globe.Camera {
+        lon: wrap(c.lon + wrap(to.lon - c.lon) * e)
+        lat: c.lat + (to.lat - c.lat) * e
+        zoom: c.zoom + (to.zoom - c.zoom) * e
+    }
+}
+
+/// An orthographic view: `x` right, `y` down, in points from the globe's centre; `z` toward the
+/// viewer in globe radii.
+@derive(Copy)
+pub struct View {
+    right: globe.Vec3
+    up: globe.Vec3
+    out: globe.Vec3
+    pub radius: f32
+}
+
+pub fn Camera.view(c: globe.Camera, radius: f64) -> globe.View {
+    let r = 3.141592653589793f64 / 180.0
+    let (sl, cl) = (std.f64.sin(c.lon * r).to_f32(), std.f64.cos(c.lon * r).to_f32())
+    let (sp, cp) = (std.f64.sin(c.lat * r).to_f32(), std.f64.cos(c.lat * r).to_f32())
+    globe.View {
+        right: globe.Vec3 { x: 0.0 - sl, y: cl, z: 0.0 }
+        up: globe.Vec3 { x: 0.0 - sp * cl, y: 0.0 - sp * sl, z: cp }
+        out: globe.Vec3 { x: cp * cl, y: cp * sl, z: sp }
+        radius: (radius * c.zoom).to_f32()
+    }
+}
+
+fn dot(a: globe.Vec3, b: globe.Vec3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+pub fn View.project(v: globe.View, p: globe.Vec3) -> globe.Vec3 {
+    globe.Vec3 { x: dot(p, v.right) * v.radius, y: 0.0 - dot(p, v.up) * v.radius, z: dot(p, v.out) }
+}
+
+/// Whether a projected point is in front of the globe: on the near side, or beyond its edge.
+pub fn View.shows(v: globe.View, q: globe.Vec3) -> bool {
+    q.z > 0.0 || q.x * q.x + q.y * q.y > v.radius * v.radius
+}
+
+/// The longitude and latitude under a view position, or `.None` off the globe.
+pub fn Camera.pick(c: globe.Camera, radius: f64, x: f32, y: f32) -> Option<(f64, f64)> {
+    let v = c.view(radius)
+    let a = x / v.radius
+    let b = 0.0 - y / v.radius
+    let d = 1.0 - a * a - b * b
+    if d < 0.0 { return .None }
+    let z = std.f32.sqrt(d)
+    let wx = (v.right.x * a + v.up.x * b + v.out.x * z).to_f64()
+    let wy = (v.right.y * a + v.up.y * b + v.out.y * z).to_f64()
+    let wz = (v.right.z * a + v.up.z * b + v.out.z * z).to_f64()
+    .Some((std.f64.atan2(wy, wx) * 57.29577951308232, std.f64.asin(clamp(wz, -1.0, 1.0)) * 57.29577951308232))
+}

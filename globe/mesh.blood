@@ -1,0 +1,103 @@
+namespace globe
+
+/// A projected line piece. `glow` is 0 at the globe's edge and 1 facing the viewer.
+@derive(Copy, Show)
+pub struct Seg { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub glow: f32 }
+
+@derive(Copy, Show)
+pub struct Dot { pub x: f32, pub y: f32, pub glow: f32 }
+
+/// The world on the unit sphere. `starts[i]..starts[i + 1]` are the points of outline `i`.
+pub struct World {
+    points: Vec<globe.Vec3>
+    starts: Vec<u64>
+    dots: Vec<globe.Vec3>
+}
+
+pub fn World.load() -> globe.World {
+    let points: Vec<globe.Vec3> = []
+    let starts: Vec<u64> = [0]
+    let i: u64 = 0
+    while i < OUTLINES.len() {
+        if OUTLINES.byte(i) == ' ' { starts.push(points.len()); i += 1; continue }
+        let (lon, lat) = take(OUTLINES, i)
+        points.push(on_sphere(lon, lat))
+        i += 4
+    }
+    let dots: Vec<globe.Vec3> = []
+    for k in 0..DOTS.len() / 4 {
+        let (lon, lat) = take(DOTS, k * 4)
+        dots.push(on_sphere(lon, lat))
+    }
+    globe.World { points, starts, dots }
+}
+
+fn within(x: f32, y: f32, hw: f32, hh: f32) -> bool {
+    std.f32.abs(x) <= hw && std.f32.abs(y) <= hh
+}
+
+/// Appends the visible outlines. Lines stop exactly at the horizon, and pieces outside the
+/// `hw` by `hh` half-extent viewport are left out.
+pub fn World.outlines(w: globe.World, v: globe.View, hw: f32, hh: f32, mut out: Vec<globe.Seg>) {
+    for l in 1..w.starts.len() {
+        let from = w.starts[l - 1]
+        let to = w.starts[l]
+        if to < from + 2 { continue }
+        let a = v.project(w.points[from])
+        for k in from + 1..to {
+            let b = v.project(w.points[k])
+            line(v, a, b, hw, hh, mut out)
+            a = b
+        }
+    }
+}
+
+fn line(v: globe.View, a: globe.Vec3, b: globe.Vec3, hw: f32, hh: f32, mut out: Vec<globe.Seg>) {
+    if a.z <= 0.0 && b.z <= 0.0 { return }
+    if !within(a.x, a.y, hw, hh) && !within(b.x, b.y, hw, hh) { return }
+    let p = if a.z < 0.0 { horizon(v, b, a) } else { a }
+    let q = if b.z < 0.0 { horizon(v, a, b) } else { b }
+    out.push(globe.Seg { x0: p.x, y0: p.y, x1: q.x, y1: q.y, glow: (p.z + q.z) * 0.5 })
+}
+
+/// Where the line from `seen` to `hidden` crosses the globe's edge.
+fn horizon(v: globe.View, seen: globe.Vec3, hidden: globe.Vec3) -> globe.Vec3 {
+    let t = seen.z / (seen.z - hidden.z)
+    let x = seen.x + (hidden.x - seen.x) * t
+    let y = seen.y + (hidden.y - seen.y) * t
+    let n = std.f32.sqrt(x * x + y * y)
+    if n <= 0.0 { return seen }
+    globe.Vec3 { x: x * v.radius / n, y: y * v.radius / n, z: 0.0 }
+}
+
+/// Appends every `stride`th visible land dot; a larger stride draws less on slow hardware.
+pub fn World.land(w: globe.World, v: globe.View, hw: f32, hh: f32, stride: u64, mut out: Vec<globe.Dot>) {
+    let i: u64 = 0
+    while i < w.dots.len() {
+        let p = v.project(w.dots[i])
+        if p.z > 0.0 && within(p.x, p.y, hw, hh) { out.push(globe.Dot { x: p.x, y: p.y, glow: p.z }) }
+        i += if stride == 0 { 1 } else { stride }
+    }
+}
+
+/// Appends an arc from `a` to `b`, lifted in proportion to the angle between them. It connects
+/// two places; it is not the route packets take. `glow` runs 0 to 1 along the arc.
+pub fn arc(v: globe.View, a: globe.Vec3, b: globe.Vec3, steps: u64, mut out: Vec<globe.Seg>) {
+    let c = dot(a, b)
+    let angle = std.f32.acos(if c > 1.0 { 1.0 } else if c < -1.0 { -1.0 } else { c })
+    if angle < 0.002 || steps == 0 { return }
+    let s = std.f32.sin(angle)
+    let lift = 0.04 + 0.14 * angle
+    let was = v.project(a)
+    for i in 1..steps + 1 {
+        let t = i.to_f32() / steps.to_f32()
+        // Antipodes have no unique great circle; go over the pole.
+        let (ka, kb, kn) = if s < 0.001 { (std.f32.cos(angle * t), 0.0f32, std.f32.sin(angle * t)) }
+            else { (std.f32.sin(angle * (1.0 - t)) / s, std.f32.sin(angle * t) / s, 0.0f32) }
+        let h = 1.0 + lift * 4.0 * t * (1.0 - t)
+        let p = globe.Vec3 { x: (a.x * ka + b.x * kb) * h, y: (a.y * ka + b.y * kb) * h, z: (a.z * ka + b.z * kb + kn) * h }
+        let q = v.project(p)
+        if v.shows(was) && v.shows(q) { out.push(globe.Seg { x0: was.x, y0: was.y, x1: q.x, y1: q.y, glow: t }) }
+        was = q
+    }
+}

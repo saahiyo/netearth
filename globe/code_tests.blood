@@ -1,0 +1,12 @@
+namespace globe
+
+test "points survive the text format" {
+    let points: [(f64, f64); 5] = [(0.0, 0.0), (-180.0, -90.0), (180.0, 90.0), (77.2, 28.6), (-122.05, 37.4)]
+    for p in points {
+        let s = ""
+        put(quantize(p.0, p.1), mut s)
+        assert s.len() == 4
+        let (lon, lat) = take(s, 0)
+        assert std.f64.abs(lon - p.0) < 0.03 && std.f64.abs(lat - p.1) < 0.03
+    }
+}

@@ -1,0 +1,36 @@
+/// Mesh text format: a point is four characters, longitude then latitude, each two base-89 digits
+/// in units of 0.05 degrees. A space ends a line. The alphabet skips `$`, `"` and `\`.
+namespace globe
+
+const UNIT: f64 = 0.05
+
+/// `(longitude units << 16) | latitude units`.
+pub fn quantize(lon: f64, lat: f64) -> u64 {
+    let x = ((lon + 180.0) / UNIT + 0.5).to_u64()
+    let y = ((lat + 90.0) / UNIT + 0.5).to_u64()
+    (x << 16u64) | y
+}
+
+fn digit(d: u64) -> u8 {
+    let c = 37 + d
+    (if c >= 92 { c + 1 } else { c }).to_u8()
+}
+
+fn undigit(c: u8) -> u64 {
+    let v = c.to_u64()
+    if v > 92 { v - 38 } else { v - 37 }
+}
+
+pub fn put(q: u64, mut out: str) {
+    for v in [q >> 16u64, q & 0xffffu64] {
+        out.push_byte(digit(v / 89))
+        out.push_byte(digit(v % 89))
+    }
+}
+
+/// `(longitude, latitude)` in degrees of the point at byte `at`.
+fn take(s: str, at: u64) -> (f64, f64) {
+    let x = undigit(s.byte(at)) * 89 + undigit(s.byte(at + 1))
+    let y = undigit(s.byte(at + 2)) * 89 + undigit(s.byte(at + 3))
+    (x.to_f64() * UNIT - 180.0, y.to_f64() * UNIT - 90.0)
+}
