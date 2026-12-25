@@ -1,0 +1,117 @@
+/// Parsers for Linux `/proc/net` text. Pure, so captured fixtures test them on any platform.
+namespace core
+
+priv fn hex(s: str) -> Option<u64> {
+    if s.len() == 0 || s.len() > 16 { return .None }
+    let out: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() }
+            else if c >= 'A' && c <= 'F' { (c - 'A').to_u64() + 10 }
+            else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 }
+            else { return .None }
+        out = (out << 4u64) | d
+    }
+    .Some(out)
+}
+
+/// The kernel prints each 32-bit word in host (little-endian) order.
+priv fn word(s: str) -> Option<u64> {
+    let .Some(v) = hex(s) else { return .None }
+    .Some(v.to_u32().swap_bytes().to_u64())
+}
+
+pub fn parse_endpoint(s: str) -> Option<core.Endpoint> {
+    let colon = s.find(":") ?? s.len()
+    if colon == s.len() { return .None }
+    let .Some(port) = hex(s[colon + 1..]) else { return .None }
+    if colon == 8 {
+        let .Some(a) = word(s[..8]) else { return .None }
+        return .Some(core.Endpoint { ip: core.Ip.from_v4(a.to_u32()), port: port.to_u32() })
+    }
+    if colon != 32 { return .None }
+    let .Some(a) = word(s[..8]) else { return .None }
+    let .Some(b) = word(s[8..16]) else { return .None }
+    let .Some(c) = word(s[16..24]) else { return .None }
+    let .Some(d) = word(s[24..32]) else { return .None }
+    .Some(core.Endpoint { ip: core.Ip.from_v6((a << 32u64) | b, (c << 32u64) | d), port: port.to_u32() })
+}
+
+pub fn state_of(proto: core.Proto, code: u64) -> core.State {
+    match code {
+        1 => .Established
+        2 => .SynSent
+        3 => .SynRecv
+        4 => .FinWait
+        5 => .FinWait
+        6 => .TimeWait
+        7 => if proto is .Udp { .Unconnected } else { .Closed }
+        8 => .CloseWait
+        9 => .LastAck
+        10 => .Listen
+        11 => .Closing
+        _ => .Unknown
+    }
+}
+
+priv fn columns(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in line.split(" ") { if c.len() > 0 { out.push(c.clone()) } }
+    out
+}
+
+/// Appends every well-formed row of `text`; returns how many non-header rows were malformed.
+pub fn parse_sockets(text: str, proto: core.Proto, mut out: Vec<core.Socket>) -> u64 {
+    let bad: u64 = 0
+    for line in text.lines() {
+        let c = columns(line)
+        if c.len() == 0 || c[0] == "sl" { continue }
+        if c.len() < 10 {
+            bad += 1
+            continue
+        }
+        let local = parse_endpoint(c[1])
+        let remote = parse_endpoint(c[2])
+        let code = hex(c[3])
+        if local is .Some(l) {
+            if remote is .Some(r) {
+                if code is .Some(st) {
+                    out.push(core.Socket {
+                        key: core.SocketKey { proto, local: l, remote: r }
+                        state: state_of(proto, st)
+                        uid: std.num.parse_u64(c[7]) ?? 0
+                        inode: std.num.parse_u64(c[9]) ?? 0
+                    })
+                    continue
+                }
+            }
+        }
+        bad += 1
+    }
+    bad
+}
+
+@derive(Eq, Show)
+pub struct Iface {
+    pub name: str
+    pub rx: u64
+    pub tx: u64
+}
+
+/// Byte counters from `/proc/net/dev`.
+pub fn parse_ifaces(text: str) -> Vec<core.Iface> {
+    let out: Vec<core.Iface> = []
+    for line in text.lines() {
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() { continue }
+        let rest: str = line[colon + 1..].clone()
+        let c = columns(rest)
+        if c.len() < 9 { continue }
+        out.push(core.Iface {
+            name: line[..colon].trim().clone()
+            rx: std.num.parse_u64(c[0]) ?? 0
+            tx: std.num.parse_u64(c[8]) ?? 0
+        })
+    }
+    out
+}
