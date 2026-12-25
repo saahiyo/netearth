@@ -20,8 +20,8 @@ $missing
 $c = $tcp | Where-Object { $_[4] -eq "$($load.Id)" -and $_[3] -eq 'Established' } | Select-Object -First 1
 if (-not $c) { throw 'The test download is missing' }
 if ($c[5] -ne 'curl.exe') { throw "Wrong process name: $($c[5])" }
-"download: $($c[7]) bytes received in about 3 s, capped at 300 KB/s"
-if ($c[7] -eq '-' -or [long]$c[7] -lt 300000 -or [long]$c[7] -gt 2500000) { throw 'The byte count is wrong' }
+"download: $($c[8]) bytes/s, capped at 307200"
+if ($c[8] -eq '-' -or [long]$c[8] -lt 230000 -or [long]$c[8] -gt 385000) { throw 'The speed is wrong' }
 if (@($missing).Count -gt 5) { throw 'Too many connections are missing' }
 if (-not ($lines | Where-Object { $_ -like "if`t*" })) { throw 'No interface was read' }
 Stop-Process $load -ErrorAction SilentlyContinue
