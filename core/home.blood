@@ -1,0 +1,64 @@
+/// Where this computer is, without asking any service: the reference city of the system time zone.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub struct Spot { pub lon: f64, pub lat: f64 }
+
+/// `.None` when the zone names no place, as `Etc/UTC` does.
+pub fn home_from_zone() -> Option<core.Spot> needs { std.sys.Fs } {
+    let link = std.sys.Fs.read_link("/etc/localtime") ?? ""
+    let mark = "zoneinfo/"
+    let i = link.find(mark) ?? link.len()
+    let zone = if i < link.len() { link[i + mark.len()..].clone() }
+        else { (std.sys.Fs.read_text("/etc/timezone") ?? "").trim().clone() }
+    let table = std.sys.Fs.read_text("/usr/share/zoneinfo/zone1970.tab") ?? ""
+    zone_spot(table, zone)
+}
+
+/// Finds `zone` in the text of `zone1970.tab` (or `zone.tab`).
+pub fn zone_spot(table: str, zone: str) -> Option<core.Spot> {
+    if zone.is_empty() { return .None }
+    for line in table.split("\n") {
+        if line.starts_with("#") { continue }
+        let at: u64 = 0
+        let coord = ""
+        for f in line.split("\t") {
+            if at == 1 { coord = f.clone() }
+            if at == 2 && f == zone { return iso6709(coord) }
+            at += 1
+        }
+    }
+    .None
+}
+
+/// `+DDMM+DDDMM` or `+DDMMSS+DDDMMSS`.
+fn iso6709(s: str) -> Option<core.Spot> {
+    let cut: u64 = 0
+    for i in 1..s.len() { if s.byte(i) == '+' || s.byte(i) == '-' { cut = i } }
+    if cut == 0 { return .None }
+    let .Some(lat) = degrees(s, 0, cut, 2) else { return .None }
+    let .Some(lon) = degrees(s, cut, s.len(), 3) else { return .None }
+    .Some(core.Spot { lon, lat })
+}
+
+fn degrees(s: str, from: u64, to: u64, whole: u64) -> Option<f64> {
+    if to < from + 1 + whole + 2 { return .None }
+    let v = 0.0f64
+    let scale = 1.0f64
+    let i = from + 1
+    let taken: u64 = 0
+    let part: u64 = 0
+    while i < to {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        part = part * 10 + (c - '0').to_u64()
+        taken += 1
+        i += 1
+        if taken == whole || (taken > whole && (taken - whole) % 2 == 0) {
+            v += part.to_f64() / scale
+            scale = scale * 60.0
+            part = 0
+        }
+    }
+    .Some(if s.byte(from) == '-' { 0.0 - v } else { v })
+}

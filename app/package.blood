@@ -5,6 +5,8 @@ Package {
     ffi: .Some { value: Ffi {} }
     deps: [
         Dep { name: "core" }
+        Dep { name: "geo" }
+        Dep { name: "globe" }
         Dep { name: "tcpdiag", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

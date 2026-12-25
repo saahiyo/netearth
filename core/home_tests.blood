@@ -1,0 +1,14 @@
+namespace core
+
+test "a zone resolves to its reference city" {
+    let t = "# comment\nIN\t+2232+08822\tAsia/Kolkata\nUS\t+404251-0740023\tAmerica/New_York\tEastern\n"
+    let .Some(k) = zone_spot(t, "Asia/Kolkata") else { assert false; return }
+    assert std.f64.abs(k.lat - 22.5333) < 0.001 && std.f64.abs(k.lon - 88.3667) < 0.001
+    let .Some(n) = zone_spot(t, "America/New_York") else { assert false; return }
+    assert std.f64.abs(n.lat - 40.7142) < 0.001 && std.f64.abs(n.lon + 74.0064) < 0.001
+}
+
+test "zones without a place are unknown" {
+    assert zone_spot("", "Etc/UTC") is .None
+    assert zone_spot("XX\tjunk\tA/B\n", "A/B") is .None
+}

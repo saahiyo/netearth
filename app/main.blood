@@ -1,9 +1,20 @@
 namespace app
 
-@derive(Copy, Eq) pub enum Msg { Tick }
+@derive(Copy, Eq)
+pub enum Msg {
+    Tick
+    Grab { x: f32, y: f32 }
+    Turn { x: f32, y: f32, radius: f64 }
+    Drop
+    Zoom { by: f64 }
+}
 
 pub struct State {
     pub snap: Option<app.Snapshot> = .None
+    pub world: globe.World
+    pub cam: globe.Camera = globe.Camera {}
+    pub grab: Option<(f32, f32)> = .None
+    pub home: Option<core.Spot> = .None
 }
 
 const SAMPLE_NS: u64 = 1_000_000_000
@@ -12,9 +23,11 @@ pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
         defer std.sync.Channel.release(move ch)
+        let dir = data_dir()
+        let home = core.home_from_zone()
         scope {
-            let worker = fork { sample_loop(ch, SAMPLE_NS) }
-            let code = window_loop(ch)
+            let worker = fork { sample_loop(ch, SAMPLE_NS, dir) }
+            let code = window_loop(ch, home)
             ch.close()
             worker.cancel()
             code
@@ -22,8 +35,9 @@ pub fn main() -> u8 {
     }
 }
 
-fn window_loop(ch: std.sync.Channel<app.Snapshot>) -> u8 needs { ui.WindowHost } {
-    let s = State {}
+fn window_loop(ch: std.sync.Channel<app.Snapshot>, home: Option<core.Spot>) -> u8 needs { ui.WindowHost } {
+    let s = State { world: globe.World.load(), home }
+    if home is .Some(h) { s.cam = globe.Camera { lon: h.lon, lat: h.lat } }
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     while r.next(
@@ -33,14 +47,25 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>) -> u8 needs { ui.WindowHost }
             sh.every("drain", std.time.Duration { ns: 1_000_000_000 }, .Tick)
         }
         { _id, s, mut v => draw(s, mut v) }
-        { mut s, move _msg, mut _c =>
-            loop {
-                match ch.try_recv() {
-                    .Ok(snap) => s.snap = .Some(snap)
-                    .Err(_) => break
-                }
-            }
-        }
+        { mut s, move m, mut _c => update(mut s, m, ch) }
     ) {}
     if r.open_error_count() > 0 { 2 } else { 0 }
+}
+
+fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
+    match m {
+        .Tick => loop {
+            match ch.try_recv() {
+                .Ok(snap) => s.snap = .Some(snap)
+                .Err(_) => break
+            }
+        }
+        .Grab { x, y } => s.grab = .Some((x, y))
+        .Turn { x, y, radius } => if s.grab is .Some(g) {
+            s.cam = s.cam.drag((x - g.0).to_f64(), (y - g.1).to_f64(), radius)
+            s.grab = .Some((x, y))
+        }
+        .Drop => s.grab = .None
+        .Zoom { by } => s.cam = s.cam.zoomed(by)
+    }
 }

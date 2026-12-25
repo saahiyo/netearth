@@ -1,0 +1,133 @@
+/// Draws the globe with the renderer's own triangles; `globe` does the geometry.
+namespace app
+
+pub const VIOLET: u32 = 0xA78BFA
+pub const BLUE: u32 = 0x60A5FA
+
+/// A line as a ribbon whose edges fade out: the renderer does not antialias triangles.
+fn ribbon(x0: f32, y0: f32, x1: f32, y1: f32, w: f32, a: ui.Color, b: ui.Color, mut out: Vec<ui.engine.TriInst>) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let n = std.f32.sqrt(dx * dx + dy * dy)
+    if n < 0.05 { return }
+    let ox = 0.0 - dy / n * w
+    let oy = dx / n * w
+    let c = ui.Color.clear()
+    for k in [1.0f32, -1.0f32] {
+        out.push(ui.engine.tri_inst(x0, y0, x1, y1, x1 + ox * k, y1 + oy * k, a, b, c, 1.0, ui.engine.NO_CLIP, 0u32))
+        out.push(ui.engine.tri_inst(x0, y0, x1 + ox * k, y1 + oy * k, x0 + ox * k, y0 + oy * k, a, c, c, 1.0, ui.engine.NO_CLIP, 0u32))
+    }
+}
+
+/// A disc that fades from `mid` to `rim`.
+fn disc(x: f32, y: f32, r: f32, sides: u64, mid: ui.Color, rim: ui.Color, mut out: Vec<ui.engine.TriInst>) {
+    let step = 6.2831853f32 / sides.to_f32()
+    let px = x + r
+    let py = y
+    for i in 1..sides + 1 {
+        let t = step * i.to_f32()
+        let qx = x + r * std.f32.cos(t)
+        let qy = y + r * std.f32.sin(t)
+        out.push(ui.engine.tri_inst(x, y, px, py, qx, qy, mid, rim, rim, 1.0, ui.engine.NO_CLIP, 0u32))
+        px = qx
+        py = qy
+    }
+}
+
+fn ink(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
+
+/// A place on the globe with the connections that share it.
+pub struct Marker { pub lon: f64, pub lat: f64, pub count: u64, pub fresh: bool, pub label: str }
+
+pub fn markers(snap: app.Snapshot) -> Vec<app.Marker> {
+    let out: Vec<app.Marker> = []
+    let at: Map<(i64, i64), u64> = Map.new()
+    for c in snap.live {
+        let .Some(l) = snap.located.lookup(c.key.remote.ip) else { continue }
+        let .Some(p) = l.place else { continue }
+        let k = ((p.lon * 2.0).to_i64(), (p.lat * 2.0).to_i64())
+        let fresh = c.phase is .New
+        if at.lookup(k) is .Some(i) {
+            out[i].count += 1
+            if fresh { out[i].fresh = true }
+        } else {
+            at.insert(k, out.len())
+            out.push(app.Marker { lon: p.lon, lat: p.lat, count: 1, fresh, label: if p.city.is_empty() { p.country.clone() } else { p.city.clone() } })
+        }
+    }
+    out
+}
+
+/// Everything on the globe, in a `w` by `h` box.
+pub fn globe_tris(world: globe.World, cam: globe.Camera, home: Option<core.Spot>, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
+    let out: Vec<ui.engine.TriInst> = []
+    let cx = w * 0.5
+    let cy = h * 0.5
+    let radius = globe_radius(w, h)
+    let v = cam.view(radius)
+    disc(cx, cy, v.radius * 1.10, 96, ink(TEAL, 0.10), ink(TEAL, 0.0), mut out)
+    disc(cx, cy, v.radius, 96, ink(0x101A22, 1.0), ink(0x0B1016, 1.0), mut out)
+
+    let land: Vec<globe.Dot> = []
+    world.land(v, cx, cy, 1, mut land)
+    for d in land {
+        let c = ink(MUTED, 0.12 + 0.38 * d.glow)
+        disc(cx + d.x, cy + d.y, 1.5, 4, c, c, mut out)
+    }
+    let segs: Vec<globe.Seg> = []
+    world.outlines(v, cx, cy, mut segs)
+    for s in segs {
+        let c = ink(0x5B7186, 0.20 + 0.70 * s.glow)
+        ribbon(cx + s.x0, cy + s.y0, cx + s.x1, cy + s.y1, 1.0, c, c, mut out)
+    }
+    for i in 0..96u64 {
+        let a = 0.06544985f32 * i.to_f32()
+        let b = a + 0.06544985f32
+        let r = v.radius
+        ribbon(cx + r * std.f32.cos(a), cy + r * std.f32.sin(a), cx + r * std.f32.cos(b), cy + r * std.f32.sin(b), 1.2, ink(TEAL, 0.35), ink(TEAL, 0.35), mut out)
+    }
+
+    if home is .Some(o) {
+        let from = globe.on_sphere(o.lon, o.lat)
+        for m in marks {
+            let arcs: Vec<globe.Seg> = []
+            globe.arc(v, from, globe.on_sphere(m.lon, m.lat), 40, mut arcs)
+            let hue = if m.fresh { AMBER } else { TEAL }
+            for s in arcs {
+                ribbon(cx + s.x0, cy + s.y0, cx + s.x1, cy + s.y1, 1.6, ink(hue, 0.15 + 0.75 * s.glow), ink(hue, 0.15 + 0.75 * s.glow), mut out)
+            }
+        }
+        spot(v, cx, cy, from, 4.0, BLUE, mut out)
+    }
+    for m in marks {
+        let grow = std.f32.sqrt(m.count.to_f32())
+        spot(v, cx, cy, globe.on_sphere(m.lon, m.lat), 3.0 + (if grow > 6.0 { 6.0f32 } else { grow }), if m.fresh { AMBER } else { TEAL }, mut out)
+    }
+    out
+}
+
+fn spot(v: globe.View, cx: f32, cy: f32, p: globe.Vec3, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {
+    let q = v.project(p)
+    if q.z <= 0.0 { return }
+    disc(cx + q.x, cy + q.y, r * 3.0, 20, ink(hue, 0.45), ink(hue, 0.0), mut out)
+    disc(cx + q.x, cy + q.y, r, 16, ink(hue, 1.0), ink(hue, 0.85), mut out)
+}
+
+/// The unzoomed globe radius that leaves room for arcs.
+pub fn globe_radius(w: f32, h: f32) -> f64 { ((if w < h { w } else { h }) * 0.42).to_f64() }
+
+pub fn globe_panel(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
+    let none: Vec<app.Marker> = []
+    let marks = match s.snap { .Some(snap) => markers(snap), .None => none }
+    v.col("globe", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.tris(globe_tris(s.world, s.cam, s.home, marks, w, h))
+    }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, .. } => .Send(.Grab { x: e.x, y: e.y })
+        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: globe_radius(w, h) }) } else { .Pass }
+        .Up { .. } => .Send(.Drop)
+        .Cancel => .Send(.Drop)
+        .Wheel { dy, .. } => .Send(.Zoom { by: if dy < 0.0 { 1.12 } else { 0.893 } })
+        _ => .Pass
+    } }
+}
