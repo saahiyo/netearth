@@ -20,10 +20,9 @@ fn number(s: str) -> u64 { try { std.num.parse_u64(s)? } catch { _ => 0u64 } }
 /// Reads `/proc/self/stat`, `/proc/self/status` and `/proc/uptime`.
 pub fn parse_usage(stat: str, status: str, uptime: str, at_ns: u64) -> Option<core.Usage> {
     // The name in brackets can hold spaces, so fields are counted from its end.
-    let cut = stat.find(") ") ?? stat.len()
-    if cut == stat.len() { return .None }
+    let rest: str = ""
+    for part in stat.split(") ") { rest = part.clone() }
     let f: Vec<str> = []
-    let rest: str = stat[cut + 2..].clone()
     for w in rest.split(" ") { f.push(w.clone()) }
     if f.len() < 20 { return .None }
     let memory: u64 = 0
