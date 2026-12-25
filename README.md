@@ -60,7 +60,7 @@ The installers use last month's location files when this month's are not out yet
 | Windows Server 2025 x86_64, software Direct3D | Tested on every change |
 | macOS | No collector yet |
 
-On that Windows 11 laptop, v0.1.0 with about 70 live connections: dragging the globe drew 66 frames per second and used about one CPU core. Left alone, the app used 7% to 28% of a core, depending on how often new connections opened, and about 130 MB of memory.
+On that Windows 11 laptop, v0.2.0 with about 65 live connections, in a maximized window: dragging the globe showed 47 to 58 new frames per second over three tries, and used about half a CPU core. The test could not look more often than that, so the real rate may be higher. Left alone, the app used about 6% of a core and 130 MB of memory.
 
 On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core and 200 MB of memory over 20 seconds with nobody touching it. Most of that is drawing in software.
 
