@@ -14,7 +14,7 @@ NetEarth reads connections and looks up locations on your computer. The app itse
 
 ### Windows 10 or 11 (64-bit)
 
-1. Open the latest successful run under [Actions](https://github.com/saahiyo/netearth/actions) and download `netearth-windows-x86_64`.
+1. Open the latest successful [run on the `main` branch](https://github.com/saahiyo/netearth/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush+is%3Asuccess) and download `netearth-windows-x86_64`. Runs from pull requests hold code that nobody has reviewed yet.
 2. Extract it, then run this in PowerShell from that folder:
 
    ```powershell
