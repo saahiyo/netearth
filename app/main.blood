@@ -277,9 +277,10 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
             let was = s.immersed
             update(mut s, m, ch)
             if s.immersed == was { return }
-            // The window may already fill the screen, or have left it with F11.
+            // The window may already fill the screen, or have left it with F11. One that was never
+            // seen to cover it may still do so: some systems report every screen as one.
             if s.immersed { s.filled = !s.full }
-            if s.immersed && !s.full || !s.immersed && s.filled && s.full { c.fullscreen() }
+            if s.immersed && !s.full || !s.immersed && s.filled && (s.full || !s.covered) { c.fullscreen() }
         }
     ) {
         s.now_ns = std.sys.Clock.now()
