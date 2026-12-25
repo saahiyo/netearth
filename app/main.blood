@@ -1,10 +1,46 @@
 namespace app
 
 @derive(Copy, Eq) pub enum Msg { Tick }
-pub struct State { rows: u64 = 0 }
 
-fn draw(s: State, mut v: ui.View<Msg>) {
-    v.col("root", ui.Box { gap: 8.0 }) { mut v => v.text("n", "sockets ${s.rows}", ui.StyleId.none()) }
+pub struct State {
+    pub snap: Option<app.Snapshot> = .None
 }
-fn on(mut _s: State, move _m: Msg, mut _c: ui.Cmds<Msg>) {}
-pub fn main() -> u8 { provide { ui.WindowHost } { ui.app.run("NetEarth", 1440.0, 900.0, State {}, draw, on) } }
+
+const SAMPLE_NS: u64 = 1_000_000_000
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks } {
+        let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
+        defer std.sync.Channel.release(move ch)
+        scope {
+            let worker = fork { sample_loop(ch, SAMPLE_NS) }
+            let code = window_loop(ch)
+            ch.close()
+            worker.cancel()
+            code
+        }
+    }
+}
+
+fn window_loop(ch: std.sync.Channel<app.Snapshot>) -> u8 needs { ui.WindowHost } {
+    let s = State {}
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    while r.next(
+        mut s
+        { _s, mut sh =>
+            sh.window(ui.app.MAIN, "NetEarth", 1440.0, 900.0)
+            sh.every("drain", std.time.Duration { ns: 250_000_000 }, .Tick)
+        }
+        { _id, s, mut v => draw(s, mut v) }
+        { mut s, move _msg, mut _c =>
+            loop {
+                match ch.try_recv() {
+                    .Ok(snap) => s.snap = .Some(snap)
+                    .Err(_) => break
+                }
+            }
+        }
+    ) {}
+    if r.open_error_count() > 0 { 2 } else { 0 }
+}

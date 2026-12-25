@@ -1,0 +1,39 @@
+/// Background sampling. The UI thread never touches `/proc`.
+namespace app
+
+pub struct Snapshot {
+    pub live: Vec<core.Conn>
+    pub closed: Vec<core.Conn>
+    pub ifaces: Vec<core.Iface>
+    pub at_ns: u64
+    pub took_ns: u64
+    pub malformed: u64
+    pub unreadable: Vec<str>
+}
+
+pub const KEEP_CLOSED: u64 = 2000
+
+/// Samples until `ch` closes. A full channel drops the snapshot: the next one supersedes it.
+pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64) needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let t = core.Tracker.new(KEEP_CLOSED)
+    loop {
+        let start = std.sys.Clock.now()
+        let s = core.collect_linux()
+        t.observe(s, start)
+        let snap = app.Snapshot {
+            live: t.live.clone()
+            closed: t.closed.clone()
+            ifaces: s.ifaces.clone()
+            at_ns: start
+            took_ns: std.sys.Clock.now() - start
+            malformed: s.malformed
+            unreadable: s.unreadable.clone()
+        }
+        match ch.try_send(move snap) {
+            .Ok(_) => {}
+            .Err(.Full { .. }) => {}
+            .Err(.Closed { .. }) => return
+        }
+        try { std.tasks.sleep(std.time.Duration { ns: every_ns.to_i64() })? } catch { std.tasks.Cancelled { .. } => return }
+    }
+}
