@@ -1,0 +1,60 @@
+namespace geo
+
+/// An approximate location. City databases place an address in a region, not at a machine.
+@derive(Eq, Show)
+pub struct Place {
+    pub city: str
+    pub country: str
+    pub iso: str
+    pub continent: str
+    pub lat: f64
+    pub lon: f64
+}
+
+@derive(Eq, Show)
+pub struct Network {
+    pub asn: u64
+    pub org: str
+}
+
+fn path(b: [u8], base: u64, at: u64, a: str, c: str) -> Option<u64> {
+    let .Some(x) = field(b, base, at, a) else { return .None }
+    field(b, base, x, c)
+}
+
+fn text_at(b: [u8], base: u64, at: Option<u64>) -> str {
+    let .Some(p) = at else { return "" }
+    string(b, base, p) ?? ""
+}
+
+fn english(b: [u8], base: u64, at: u64, a: str) -> str {
+    let .Some(names) = path(b, base, at, a, "names") else { return "" }
+    text_at(b, base, field(b, base, names, "en"))
+}
+
+pub fn Db.place(d: geo.Db, b: [u8], ip: core.Ip) -> Option<geo.Place> {
+    let .Some(at) = d.find(b, ip) else { return .None }
+    let base = d.data_at
+    let .Some(la) = path(b, base, at, "location", "latitude") else { return .None }
+    let .Some(lo) = path(b, base, at, "location", "longitude") else { return .None }
+    let .Some(lat) = real(b, base, la) else { return .None }
+    let .Some(lon) = real(b, base, lo) else { return .None }
+    .Some(geo.Place {
+        city: english(b, base, at, "city")
+        country: english(b, base, at, "country")
+        iso: text_at(b, base, path(b, base, at, "country", "iso_code"))
+        continent: english(b, base, at, "continent")
+        lat
+        lon
+    })
+}
+
+pub fn Db.network(d: geo.Db, b: [u8], ip: core.Ip) -> Option<geo.Network> {
+    let .Some(at) = d.find(b, ip) else { return .None }
+    let base = d.data_at
+    let .Some(n) = field(b, base, at, "autonomous_system_number") else { return .None }
+    .Some(geo.Network {
+        asn: number(b, base, n) ?? 0
+        org: text_at(b, base, field(b, base, at, "autonomous_system_organization"))
+    })
+}

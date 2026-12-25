@@ -4,7 +4,7 @@ Package {
     entry: "app.main"
     ffi: .Some { value: Ffi {} }
     deps: [
-        Dep { name: "core", caps: [.Fs, .Clock, .Env] }
+        Dep { name: "core" }
         Dep { name: "tcpdiag", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }

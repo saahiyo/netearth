@@ -1,0 +1,207 @@
+/// MaxMind DB 2.0 reader over borrowed bytes. Every read is bounds-checked: a damaged file
+/// yields `.None`, never a trap.
+namespace geo
+
+@derive(Copy, Eq, Show)
+pub struct Db {
+    pub nodes: u64
+    pub record_bits: u64
+    pub ipv6: bool
+    pub build_epoch: u64
+    priv data_at: u64
+}
+
+/// One decoded header: what the value is, its size field, and where its payload starts.
+@derive(Copy, Eq, Show)
+struct Head { kind: u64, size: u64, at: u64 }
+
+const T_POINTER: u64 = 1
+const T_STRING: u64 = 2
+const T_DOUBLE: u64 = 3
+const T_MAP: u64 = 7
+const T_ARRAY: u64 = 11
+const T_BOOL: u64 = 14
+const T_FLOAT: u64 = 15
+const MAX_DEPTH: u64 = 32
+
+fn be(b: [u8], at: u64, n: u64) -> Option<u64> {
+    if n > 8 || at > b.len() || n > b.len() - at { return .None }
+    let out: u64 = 0
+    for i in 0..n { out = (out << 8u64) | b[at + i].to_u64() }
+    .Some(out)
+}
+
+/// Follows pointers, which are relative to `base`.
+fn head(b: [u8], base: u64, at: u64) -> Option<Head> {
+    let p = at
+    for _ in 0..4u64 {
+        let .Some(c) = be(b, p, 1) else { return .None }
+        let kind = c >> 5u64
+        p += 1
+        if kind == T_POINTER {
+            let extra = ((c >> 3u64) & 3u64) + 1
+            let .Some(v) = be(b, p, extra) else { return .None }
+            let hi = c & 7u64
+            let to = match extra {
+                1 => (hi << 8u64) | v
+                2 => ((hi << 16u64) | v) + 2048
+                3 => ((hi << 24u64) | v) + 526336
+                _ => v
+            }
+            p = base + to
+            continue
+        }
+        if kind == 0 {
+            let .Some(x) = be(b, p, 1) else { return .None }
+            kind = x + 7
+            p += 1
+        }
+        let size = c & 31u64
+        if size >= 29 {
+            let n = size - 28
+            let .Some(x) = be(b, p, n) else { return .None }
+            size = x + (match n { 1 => 29u64, 2 => 285u64, _ => 65821u64 })
+            p += n
+        }
+        return .Some(Head { kind, size, at: p })
+    }
+    .None
+}
+
+/// The offset just past the value at `at`. A pointer's end is the end of the pointer itself.
+fn skip(b: [u8], base: u64, at: u64, depth: u64) -> Option<u64> {
+    if depth > MAX_DEPTH { return .None }
+    let .Some(c) = be(b, at, 1) else { return .None }
+    if (c >> 5u64) == T_POINTER { return .Some(at + 2 + ((c >> 3u64) & 3u64)) }
+    let .Some(h) = head(b, base, at) else { return .None }
+    if h.kind == T_BOOL { return .Some(h.at) }
+    if h.kind != T_MAP && h.kind != T_ARRAY {
+        if h.size > b.len() || h.at > b.len() - h.size { return .None }
+        return .Some(h.at + h.size)
+    }
+    let items = if h.kind == T_MAP { h.size * 2 } else { h.size }
+    let p = h.at
+    for _ in 0..items {
+        let .Some(next) = skip(b, base, p, depth + 1) else { return .None }
+        p = next
+    }
+    .Some(p)
+}
+
+fn key_is(b: [u8], h: Head, key: str) -> bool {
+    if h.kind != T_STRING || h.size != key.len() || h.at > b.len() || h.size > b.len() - h.at { return false }
+    for i in 0..key.len() { if b[h.at + i] != key.byte(i) { return false } }
+    true
+}
+
+/// The offset of `key`'s value in the map at `at`.
+fn field(b: [u8], base: u64, at: u64, key: str) -> Option<u64> {
+    let .Some(m) = head(b, base, at) else { return .None }
+    if m.kind != T_MAP { return .None }
+    let p = m.at
+    for _ in 0..m.size {
+        let .Some(k) = head(b, base, p) else { return .None }
+        let .Some(value) = skip(b, base, p, 0) else { return .None }
+        if key_is(b, k, key) { return .Some(value) }
+        let .Some(next) = skip(b, base, value, 0) else { return .None }
+        p = next
+    }
+    .None
+}
+
+fn item(b: [u8], base: u64, at: u64, ix: u64) -> Option<u64> {
+    let .Some(a) = head(b, base, at) else { return .None }
+    if a.kind != T_ARRAY || ix >= a.size { return .None }
+    let p = a.at
+    for _ in 0..ix {
+        let .Some(next) = skip(b, base, p, 0) else { return .None }
+        p = next
+    }
+    .Some(p)
+}
+
+fn string(b: [u8], base: u64, at: u64) -> Option<str> {
+    let .Some(h) = head(b, base, at) else { return .None }
+    if h.kind != T_STRING || h.at > b.len() || h.size > b.len() - h.at { return .None }
+    let s = str.from_utf8(b[h.at..h.at + h.size]) ?? ""
+    if s.is_empty() { .None } else { .Some(s) }
+}
+
+fn number(b: [u8], base: u64, at: u64) -> Option<u64> {
+    let .Some(h) = head(b, base, at) else { return .None }
+    match h.kind { 5 => be(b, h.at, h.size), 6 => be(b, h.at, h.size), 9 => be(b, h.at, h.size), _ => .None }
+}
+
+fn real(b: [u8], base: u64, at: u64) -> Option<f64> {
+    let .Some(h) = head(b, base, at) else { return .None }
+    if h.kind == T_DOUBLE {
+        let .Some(v) = be(b, h.at, 8) else { return .None }
+        return .Some(f64.from_bits(v))
+    }
+    if h.kind == T_FLOAT {
+        let .Some(v) = be(b, h.at, 4) else { return .None }
+        return .Some(f32.from_bits(v.to_u32()).to_f64())
+    }
+    .None
+}
+
+const MARKER: [u8; 14] = [0xabu8, 0xcdu8, 0xefu8, 'M', 'a', 'x', 'M', 'i', 'n', 'd', '.', 'c', 'o', 'm']
+
+fn marker_at(b: [u8], p: u64) -> bool {
+    for i in 0..14u64 { if b[p + i] != MARKER[i] { return false } }
+    true
+}
+
+pub fn Db.open(b: [u8]) -> Option<geo.Db> {
+    if b.len() < 14 { return .None }
+    let p = b.len() - 14
+    let floor = if p > 131072 { p - 131072 } else { 0 }
+    while !marker_at(b, p) {
+        if p == floor { return .None }
+        p -= 1
+    }
+    let m = p + 14
+    let .Some(a) = field(b, m, m, "node_count") else { return .None }
+    let .Some(nodes) = number(b, m, a) else { return .None }
+    let .Some(r) = field(b, m, m, "record_size") else { return .None }
+    let .Some(record_bits) = number(b, m, r) else { return .None }
+    let .Some(v) = field(b, m, m, "ip_version") else { return .None }
+    let .Some(version) = number(b, m, v) else { return .None }
+    if record_bits != 24 && record_bits != 28 && record_bits != 32 { return .None }
+    let tree = nodes * record_bits / 4
+    if nodes > 0xffff_ffffu64 || tree + 16 > p { return .None }
+    let epoch: u64 = 0
+    if field(b, m, m, "build_epoch") is .Some(e) { epoch = number(b, m, e) ?? 0 }
+    .Some(geo.Db { nodes, record_bits, ipv6: version == 6, build_epoch: epoch, data_at: tree + 16 })
+}
+
+fn Db.child(d: geo.Db, b: [u8], node: u64, right: bool) -> Option<u64> {
+    let at = node * d.record_bits / 4
+    match d.record_bits {
+        24 => be(b, at + (if right { 3u64 } else { 0u64 }), 3)
+        32 => be(b, at + (if right { 4u64 } else { 0u64 }), 4)
+        _ => {
+            let .Some(mid) = be(b, at + 3, 1) else { return .None }
+            let .Some(low) = be(b, at + (if right { 4u64 } else { 0u64 }), 3) else { return .None }
+            .Some(low | ((if right { mid & 15u64 } else { mid >> 4u64 }) << 24u64))
+        }
+    }
+}
+
+/// The offset of the record for `ip`, or `.None` when the database has no entry.
+pub fn Db.find(d: geo.Db, b: [u8], ip: core.Ip) -> Option<u64> {
+    if !ip.v4 && !d.ipv6 { return .None }
+    let node: u64 = 0
+    // IPv4 lives under ::/96, not the ::ffff:0:0/96 mapped form.
+    let hi = ip.hi
+    let lo = if ip.v4 { ip.v4_bits().to_u64() } else { ip.lo }
+    let start: u64 = if d.ipv6 { 0 } else { 96 }
+    for i in start..128u64 {
+        let bit = if i < 64 { (hi >> (63u64 - i)) & 1u64 } else { (lo >> (127u64 - i)) & 1u64 }
+        let .Some(next) = d.child(b, node, bit == 1) else { return .None }
+        if next == d.nodes { return .None }
+        if next > d.nodes { return .Some(d.data_at + next - d.nodes - 16) }
+        node = next
+    }
+    .None
+}

@@ -1,6 +1,6 @@
 Package {
     name: "core"
     version: "0.1.0"
-    caps: [.Fs, .Clock, .Env]
+    caps: []
     test_caps: [.Fs, .Clock, .Env]
 }

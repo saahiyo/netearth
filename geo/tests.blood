@@ -1,0 +1,8 @@
+namespace geo
+
+test "junk is refused" {
+    let b: Vec<u8> = []
+    for i in 0..400u64 { b.push((i % 251).to_u8()) }
+    assert Db.open(b) is .None
+    assert Db.open([]) is .None
+}

@@ -1,0 +1,7 @@
+/// Local IP geolocation: a MaxMind DB reader and the city and network lookups built on it. Pure.
+Package {
+    name: "geo"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "core" }]
+}
