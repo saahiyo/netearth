@@ -1,0 +1,10 @@
+namespace app
+
+@derive(Copy, Eq) pub enum Msg { Tick }
+pub struct State { rows: u64 = 0 }
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { gap: 8.0 }) { mut v => v.text("n", "sockets ${s.rows}", ui.StyleId.none()) }
+}
+fn on(mut _s: State, move _m: Msg, mut _c: ui.Cmds<Msg>) {}
+pub fn main() -> u8 { provide { ui.WindowHost } { ui.app.run("NetEarth", 1440.0, 900.0, State {}, draw, on) } }
