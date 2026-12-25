@@ -1,0 +1,159 @@
+/// Turns snapshots into table rows, groups and export text. Pure.
+namespace app
+
+/// One connection flattened for display, search and export.
+@derive(Eq, Show)
+pub struct Row {
+    pub id: u64
+    pub process: str
+    pub pid: Option<u64>
+    pub proto: str
+    pub remote: str
+    pub local: str
+    pub state: str
+    pub phase: core.Phase
+    pub city: str
+    pub country: str
+    pub iso: str
+    pub org: str
+    pub asn: u64
+    pub place: Option<(f64, f64)>
+    pub down_bps: Option<u64>
+    pub up_bps: Option<u64>
+    pub traffic: Option<core.Traffic>
+    pub age_s: u64
+    /// Already open when monitoring began, so `age_s` is a lower bound.
+    pub preexisting: bool
+}
+
+pub fn row_of(c: core.Conn, located: Map<core.Ip, app.Located>) -> app.Row {
+    let r = app.Row {
+        id: c.id, process: "", pid: .None, proto: if c.key.proto is .Tcp { "TCP" } else { "UDP" }
+        remote: c.key.remote.text(), local: c.key.local.text(), state: c.state.label(), phase: c.phase
+        city: "", country: "", iso: "", org: "", asn: 0, place: .None
+        down_bps: c.down_bps, up_bps: c.up_bps, traffic: c.traffic
+        age_s: (c.last_ns - c.first_ns) / 1_000_000_000, preexisting: c.preexisting
+    }
+    if c.process is .Some(p) { r.process = p.name.clone(); r.pid = .Some(p.pid) }
+    if located.lookup(c.key.remote.ip) is .Some(l) {
+        if l.place is .Some(p) {
+            r.city = p.city.clone()
+            r.country = p.country.clone()
+            r.iso = p.iso.clone()
+            r.place = .Some((p.lon, p.lat))
+        }
+        if l.network is .Some(n) { r.org = n.org.clone(); r.asn = n.asn }
+    }
+    r
+}
+
+@derive(Copy, Eq, Show)
+pub enum SortBy { Process, Remote, Country, State, Down, Up, Age }
+
+fn lower(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
+    }
+    out
+}
+
+/// Every word of `query` must appear in some field, ignoring ASCII case.
+pub fn Row.matches(r: app.Row, query: str) -> bool {
+    let hay = lower("${r.process} ${r.pid ?? 0} ${r.proto} ${r.remote} ${r.local} ${r.state} ${r.city} ${r.country} ${r.org}")
+    for word in lower(query).split(" ") {
+        if !word.is_empty() && !hay.contains(word) { return false }
+    }
+    true
+}
+
+fn before(a: app.Row, b: app.Row, by: app.SortBy) -> bool {
+    match by {
+        .Process => lower(a.process) < lower(b.process)
+        .Remote => a.remote < b.remote
+        .Country => a.country < b.country
+        .State => a.state < b.state
+        .Down => (a.down_bps ?? 0) < (b.down_bps ?? 0)
+        .Up => (a.up_bps ?? 0) < (b.up_bps ?? 0)
+        .Age => a.age_s < b.age_s
+    }
+}
+
+/// Indexes of the rows matching `query`, ordered. Ties keep their original order.
+pub fn arrange(rows: [app.Row], query: str, by: app.SortBy, descending: bool) -> Vec<u64> {
+    let run: Vec<u64> = []
+    for i in 0..rows.len() { if rows[i].matches(query) { run.push(i) } }
+    run.sort_by { a, b =>
+        let (x, y) = if descending { (b, a) } else { (a, b) }
+        if before(rows[x], rows[y], by) { .Less } else if before(rows[y], rows[x], by) { .Greater } else { .Equal }
+    }
+    run
+}
+
+@derive(Eq, Show)
+pub struct Group { pub name: str, pub count: u64, pub down_bps: u64, pub up_bps: u64 }
+
+/// Totals by `key`, most connections first. Rows with an empty key are left out.
+pub fn group(rows: [app.Row], key: fn(app.Row) -> str) -> Vec<app.Group> {
+    let out: Vec<app.Group> = []
+    let at: Map<str, u64> = Map.new()
+    for r in rows {
+        let name = key(r)
+        if name.is_empty() { continue }
+        let i = match at.lookup(name) {
+            .Some(i) => i
+            .None => {
+                at.insert(name.clone(), out.len())
+                out.push(app.Group { name, count: 0, down_bps: 0, up_bps: 0 })
+                out.len() - 1
+            }
+        }
+        out[i].count += 1
+        out[i].down_bps += r.down_bps ?? 0
+        out[i].up_bps += r.up_bps ?? 0
+    }
+    for i in 1..out.len() {
+        let j = i
+        while j > 0 && out[j].count > out[j - 1].count { out.swap(j, j - 1); j -= 1 }
+    }
+    out
+}
+
+/// Quotes a field, and defuses text a spreadsheet would run as a formula.
+fn csv(s: str) -> str {
+    let out = "\""
+    if s.len() > 0 && (s.byte(0) == '=' || s.byte(0) == '+' || s.byte(0) == '-' || s.byte(0) == '@') { out.push("'") }
+    for i in 0..s.len() {
+        if s.byte(i) == '"' { out.push("\"") }
+        out.push_byte(s.byte(i))
+    }
+    out.push("\"")
+    out
+}
+
+fn opt(v: Option<u64>, none: str) -> str { match v { .Some(n) => "${n}", .None => none.clone() } }
+
+pub fn to_csv(rows: [app.Row]) -> str {
+    let out = "process,pid,protocol,remote,local,state,phase,city_approx,country_approx,asn,organization,bytes_sent,bytes_received,age_seconds,age_is_minimum\n"
+    for r in rows {
+        let sent: Option<u64> = match r.traffic { .Some(t) => .Some(t.sent), .None => .None }
+        let received: Option<u64> = match r.traffic { .Some(t) => .Some(t.received), .None => .None }
+        out.push("${csv(r.process)},${opt(r.pid, "")},${r.proto},${csv(r.remote)},${csv(r.local)},${csv(r.state)},${r.phase},${csv(r.city)},${csv(r.country)},${r.asn},${csv(r.org)},${opt(sent, "")},${opt(received, "")},${r.age_s},${r.preexisting}\n")
+    }
+    out
+}
+
+pub fn to_json(rows: [app.Row]) -> str {
+    let out = "[\n"
+    for i in 0..rows.len() {
+        let r = rows[i]
+        let sent: Option<u64> = match r.traffic { .Some(t) => .Some(t.sent), .None => .None }
+        let received: Option<u64> = match r.traffic { .Some(t) => .Some(t.received), .None => .None }
+        let q: fn(str) -> str = { s => std.json.encode(s) }
+        out.push("  {\"process\":${q(r.process)},\"pid\":${opt(r.pid, "null")},\"protocol\":${q(r.proto)},\"remote\":${q(r.remote)},\"local\":${q(r.local)},\"state\":${q(r.state)},\"phase\":${q("${r.phase}")},\"city_approx\":${q(r.city)},\"country_approx\":${q(r.country)},\"asn\":${r.asn},\"organization\":${q(r.org)},\"bytes_sent\":${opt(sent, "null")},\"bytes_received\":${opt(received, "null")},\"age_seconds\":${r.age_s},\"age_is_minimum\":${r.preexisting}}")
+        out.push(if i + 1 < rows.len() { ",\n" } else { "\n" })
+    }
+    out.push("]\n")
+    out
+}
