@@ -1,0 +1,31 @@
+namespace winnet.probe
+
+priv fn line(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${s}\n") ?? () }
+
+/// Reads three times over 20 seconds. Windows starts counting bytes on the first read, and the
+/// last column is the receive rate between the other two.
+pub fn main() -> u8 {
+    provide { winnet.WinNet, std.sys.SystemStdio, std.sys.Clock.Live } {
+        let _ = winnet.collect()
+        std.sys.Clock.sleep(std.time.Duration { ns: 10_000_000_000 })
+        let was = winnet.collect()
+        let was_ns = std.sys.Clock.now()
+        std.sys.Clock.sleep(std.time.Duration { ns: 10_000_000_000 })
+        let r = winnet.collect()
+        let elapsed = std.sys.Clock.now() - was_ns
+        for s in r.sample.sockets {
+            let who = r.sample.owners.lookup(s.inode)
+            let pid = match who { .Some(p) => "${p.pid}\t${p.name}", .None => "0\t" }
+            let bytes = match r.sample.traffic.lookup(s.inode) { .Some(t) => "${t.sent}\t${t.received}", .None => "-\t-" }
+            let speed = "-"
+            if r.sample.traffic.lookup(s.inode) is .Some(t) {
+                if was.sample.traffic.lookup(s.inode) is .Some(w) { speed = "${core.rate(w.received, t.received, elapsed) ?? 0}" }
+            }
+            line("tcp\t${s.key.local.text()}\t${s.key.remote.text()}\t${s.state.label()}\t${pid}\t${bytes}\t${speed}")
+        }
+        for i in r.sample.ifaces { line("if\t${i.name}\t${i.rx}\t${i.tx}") }
+        line("per_conn\t${r.per_conn}")
+        line("zone\t${winnet.home_from_zone() is .Some(_)}")
+        0
+    }
+}

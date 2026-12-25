@@ -84,8 +84,14 @@ pub fn arrange(rows: [app.Row], query: str, by: app.SortBy, descending: bool) ->
     run
 }
 
+/// Speeds are `.None` when none of the rows has one.
 @derive(Eq, Show)
-pub struct Group { pub name: str, pub count: u64, pub down_bps: u64, pub up_bps: u64 }
+pub struct Group { pub name: str, pub count: u64, pub down_bps: Option<u64>, pub up_bps: Option<u64> }
+
+fn plus(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    let .Some(n) = b else { return a }
+    .Some((a ?? 0) + n)
+}
 
 /// Totals by `key`, most connections first. Rows with an empty key are left out.
 pub fn group(rows: [app.Row], key: fn(app.Row) -> str) -> Vec<app.Group> {
@@ -98,13 +104,13 @@ pub fn group(rows: [app.Row], key: fn(app.Row) -> str) -> Vec<app.Group> {
             .Some(i) => i
             .None => {
                 at.insert(name.clone(), out.len())
-                out.push(app.Group { name, count: 0, down_bps: 0, up_bps: 0 })
+                out.push(app.Group { name, count: 0, down_bps: .None, up_bps: .None })
                 out.len() - 1
             }
         }
         out[i].count += 1
-        out[i].down_bps += r.down_bps ?? 0
-        out[i].up_bps += r.up_bps ?? 0
+        out[i].down_bps = plus(out[i].down_bps, r.down_bps)
+        out[i].up_bps = plus(out[i].up_bps, r.up_bps)
     }
     for i in 1..out.len() {
         let j = i

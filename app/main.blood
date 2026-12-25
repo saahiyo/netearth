@@ -92,7 +92,7 @@ pub struct State {
 
 /// How long an arc takes to reach a new place, and how long its marker pulses.
 pub const GROW_NS: u64 = 900_000_000
-pub const PULSE_NS: u64 = 3_000_000_000
+pub const PULSE_NS: u64 = 1_000_000_000
 
 /// Frames run only while something moves, so an idle window costs nothing extra.
 pub fn State.animating(s: app.State) -> bool {
@@ -149,6 +149,16 @@ fn traffic(snap: app.Snapshot, source: Option<str>) -> (u64, u64) {
     (down, up)
 }
 
+/// Without per-connection speeds the chart can only follow an interface.
+fn busiest(rates: [core.IfaceRate]) -> Option<str> {
+    let best: Option<str> = .None
+    let most: u64 = 0
+    for r in rates {
+        if best is .None || r.down_bps + r.up_bps > most { most = r.down_bps + r.up_bps; best = .Some(r.name.clone()) }
+    }
+    best
+}
+
 /// Steps from internet TCP through each interface and back.
 fn next_source(s: app.State) -> Option<str> {
     let .Some(snap) = s.snap else { return .None }
@@ -156,6 +166,7 @@ fn next_source(s: app.State) -> Option<str> {
     for i in 0..snap.rates.len() {
         if snap.rates[i].name == now && i + 1 < snap.rates.len() { return .Some(snap.rates[i + 1].name.clone()) }
     }
+    if !snap.per_conn && !snap.rates.is_empty() { return .Some(snap.rates[0].name.clone()) }
     .None
 }
 
@@ -178,9 +189,10 @@ fn export_rows(s: app.State, format: app.Format, dir: str) -> str needs { std.sy
     let rows: Vec<app.Row> = []
     for i in s.order { rows.push(snap.rows[i].clone()) }
     let (ext, text) = match format { .Csv => ("csv", to_csv(rows)), .Json => ("json", to_json(rows)) }
-    let path = "${dir}/exports/connections-${std.sys.Clock.wall().ns / 1_000_000_000}.${ext}"
+    let folder = join(dir, "exports")
+    let path = join(folder, "connections-${std.sys.Clock.wall().ns / 1_000_000_000}.${ext}")
     try {
-        std.sys.Fs.make_dir_all("${dir}/exports")?
+        std.sys.Fs.make_dir_all(folder)?
         std.sys.write_text(path, text)?
         "Saved ${rows.len()} rows to ${path}"
     } catch { _ => "Could not write ${path}" }
@@ -189,11 +201,11 @@ fn export_rows(s: app.State, format: app.Format, dir: str) -> str needs { std.sy
 const SAMPLE_NS: u64 = 1_000_000_000
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, winnet.WinNet } {
         let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
         defer std.sync.Channel.release(move ch)
         let dir = data_dir()
-        let home = core.home_from_zone()
+        let home = zone_home()
         scope {
             let worker = fork { sample_loop(ch, SAMPLE_NS, dir) }
             let code = window_loop(ch, home, config_dir(), dir)
@@ -214,7 +226,11 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
         { s, mut sh =>
             sh.window(ui.app.MAIN, "NetEarth", 1440.0, 900.0)
             sh.every("drain", std.time.Duration { ns: 1_000_000_000 }, .Tick)
-            if s.animating() { sh.every("frame", std.time.Duration { ns: 16_000_000 }, .Frame) }
+            if s.animating() {
+                // Pulses look the same at half the rate and run often on a busy computer.
+                let ns: i64 = if s.flight is .Some(_) { 16_000_000 } else { 33_000_000 }
+                sh.every("frame", std.time.Duration { ns }, .Frame)
+            }
         }
         { _id, s, mut v => draw(s, mut v) }
         { mut s, move m, mut _c => update(mut s, m, ch) }
@@ -237,6 +253,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
         .Tick => loop {
             match ch.try_recv() {
                 .Ok(snap) => if !s.paused {
+                    if !snap.per_conn && s.source is .None { s.source = busiest(snap.rates) }
                     let (down, up) = traffic(snap, s.source)
                     if s.history.len() >= HISTORY { let _ = s.history.remove(0) ?? (0, 0) }
                     s.history.push((down, up))

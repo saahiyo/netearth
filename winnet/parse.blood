@@ -1,0 +1,157 @@
+/// Layouts from the Windows SDK (tcpmib.h, netioapi.h, tcpestats.h, tlhelp32.h), read by offset so
+/// that they can be tested on any system.
+namespace winnet
+
+priv const V4_ROW: u64 = 160
+priv const V6_ROW: u64 = 192
+pub const IF_ROW2: u64 = 1352
+pub const PROCESS_ENTRY: u64 = 568
+pub const DATA_ROD: u64 = 96
+
+@derive(Copy, Eq, Show)
+pub struct TcpRow {
+    pub key: core.SocketKey
+    pub state: core.State
+    pub pid: u64
+    /// When the socket was made, in 100 ns units; 0 when Windows does not know.
+    pub created: u64
+    /// Where the row starts in its table.
+    pub at: u64
+}
+
+pub fn le(b: [u8], at: u64, n: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..n { out |= b[at + i].to_u64() << (i * 8) }
+    out
+}
+
+priv fn be(b: [u8], at: u64, n: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..n { out = (out << 8u64) | b[at + i].to_u64() }
+    out
+}
+
+pub fn state_of(v: u64) -> core.State {
+    match v {
+        1 => .Closed
+        2 => .Listen
+        3 => .SynSent
+        4 => .SynRecv
+        5 => .Established
+        6 | 7 => .FinWait
+        8 => .CloseWait
+        9 => .Closing
+        10 => .LastAck
+        11 => .TimeWait
+        12 => .Closed
+        _ => .Unknown
+    }
+}
+
+/// Reads a `TCP_TABLE_OWNER_MODULE_ALL` table. Rows cut off by the end of `b` are dropped.
+pub fn parse_tcp(b: [u8], v6: bool) -> Vec<winnet.TcpRow> {
+    let out: Vec<winnet.TcpRow> = []
+    if b.len() < 8 { return out }
+    let size = if v6 { V6_ROW } else { V4_ROW }
+    for i in 0..le(b, 0, 4) {
+        let r = 8 + i * size
+        if r + size > b.len() { break }
+        out.push(if v6 {
+            winnet.TcpRow {
+                key: core.SocketKey {
+                    proto: .Tcp
+                    local: core.Endpoint { ip: core.Ip.from_v6(be(b, r, 8), be(b, r + 8, 8)), port: be(b, r + 20, 2).to_u32() }
+                    remote: core.Endpoint { ip: core.Ip.from_v6(be(b, r + 24, 8), be(b, r + 32, 8)), port: be(b, r + 44, 2).to_u32() }
+                }
+                state: state_of(le(b, r + 48, 4))
+                pid: le(b, r + 52, 4)
+                created: le(b, r + 56, 8)
+                at: r
+            }
+        } else {
+            winnet.TcpRow {
+                key: core.SocketKey {
+                    proto: .Tcp
+                    local: core.Endpoint { ip: core.Ip.from_v4(be(b, r + 4, 4).to_u32()), port: be(b, r + 8, 2).to_u32() }
+                    remote: core.Endpoint { ip: core.Ip.from_v4(be(b, r + 12, 4).to_u32()), port: be(b, r + 16, 2).to_u32() }
+                }
+                state: state_of(le(b, r, 4))
+                pid: le(b, r + 20, 4)
+                created: le(b, r + 24, 8)
+                at: r
+            }
+        })
+    }
+    out
+}
+
+/// The `MIB_TCPROW` or `MIB_TCP6ROW` that names the connection at `at` to the statistics calls.
+pub fn stats_row(b: [u8], at: u64, v6: bool) -> Vec<u8> {
+    if !v6 { return b[at..at + 20].to_vec() }
+    let out = b[at + 48..at + 52].to_vec()
+    for i in 0..48u64 { out.push(b[at + i]) }
+    out
+}
+
+@overflow(wrap)
+priv fn mix(h: u64, v: u64) -> u64 {
+    let x = (h ^ v) * 0x9e37_79b9_7f4a_7c15u64
+    x ^ (x >> 32u64)
+}
+
+/// Stands in for the inode Linux gives each socket. 0 once Windows has detached the socket from its
+/// process, as it does in `TIME_WAIT`.
+pub fn identity(r: winnet.TcpRow) -> u64 {
+    if r.pid == 0 { return 0 }
+    let h = mix(mix(r.created, r.pid), (r.key.local.port.to_u64() << 16u64) | r.key.remote.port.to_u64())
+    for ip in [r.key.local.ip, r.key.remote.ip] { h = mix(mix(h, ip.hi), ip.lo) }
+    if h == 0 { 1 } else { h }
+}
+
+/// Text up to the first NUL of a fixed UTF-16 field.
+pub fn wide(b: [u8], at: u64, units: u64) -> str {
+    let u: Vec<u16> = []
+    for i in 0..units {
+        let c = le(b, at + i * 2, 2)
+        if c == 0 { break }
+        u.push(c.to_u16())
+    }
+    try { std.sys.utf16_slice_to_utf8(u)? } catch { std.sys.Utf16Invalid { .. } => "" }
+}
+
+/// Interface numbers in a `MIB_IFTABLE`.
+pub fn parse_if_indexes(b: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if b.len() < 4 { return out }
+    for i in 0..le(b, 0, 4) {
+        let at = 4 + i * 860
+        if at + 860 > b.len() { break }
+        out.push(le(b, at + 512, 4).to_u32())
+    }
+    out
+}
+
+/// `.None` for loopback, for interfaces that are down, and for the filter drivers that Windows lists
+/// as interfaces and that count the same bytes again.
+pub fn parse_if(b: [u8]) -> Option<core.Iface> {
+    if b.len() < IF_ROW2 { return .None }
+    let loopback = le(b, 1128, 4) == 24
+    let filter = (le(b, 1152, 1) & 2) != 0
+    if loopback || filter || le(b, 1156, 4) != 1 { return .None }
+    .Some(core.Iface { name: wide(b, 28, 257), rx: le(b, 1208, 8), tx: le(b, 1280, 8) })
+}
+
+/// The city behind a Windows time zone name such as `India Standard Time`.
+pub fn zone_spot(name: str) -> Option<core.Spot> {
+    if name.is_empty() { return .None }
+    for line in ZONES.split("\n") {
+        let f: Vec<str> = []
+        for p in line.split("\t") { f.push(p.clone()) }
+        if f.len() == 3 && f[0] == name {
+            let lat = std.num.parse_i64(f[1]) ?? 0
+            let lon = std.num.parse_i64(f[2]) ?? 0
+            return .Some(core.Spot { lon: lon.to_f64() / 1000.0, lat: lat.to_f64() / 1000.0 })
+        }
+    }
+    .None
+}

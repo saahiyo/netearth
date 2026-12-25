@@ -6,6 +6,7 @@ priv const NETLINK_SOCK_DIAG: i32 = 4
 
 /// Counters for every TCP socket the kernel reports, or `.None` when the kernel refuses.
 pub fn query() -> Option<Vec<tcpdiag.Counters>> needs { std.os.Libc } {
+    if std.os.target() != .Linux { return .None }
     let out: Vec<tcpdiag.Counters> = []
     for family in [2u8, 10u8] {
         let ok = try { dump(family, mut out)? } catch { _ => false }
@@ -15,6 +16,7 @@ pub fn query() -> Option<Vec<tcpdiag.Counters>> needs { std.os.Libc } {
 }
 
 priv fn dump(family: u8, mut out: Vec<tcpdiag.Counters>) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    if std.os.target() != .Linux { return false }
     let fd = std.os.Libc.socket(AF_NETLINK, SOCK_RAW_CLOEXEC, NETLINK_SOCK_DIAG)?
     let owned = std.os.from_raw(fd)
     defer { std.os.close(move owned) ?? () }

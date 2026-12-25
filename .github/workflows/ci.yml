@@ -1,0 +1,63 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  BLOOD_VERSION: 0.0.23
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install BloodLang
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh" -o /tmp/install.sh
+          sh /tmp/install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood test core geo globe tcpdiag winnet app
+      - run: blood check app winnet/probe
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      BLOOD_CPU: x86-64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install BloodLang
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile $env:RUNNER_TEMP\blood-install.ps1
+          & $env:RUNNER_TEMP\blood-install.ps1 -Version $env:BLOOD_VERSION
+          "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+      - run: blood test core geo globe tcpdiag winnet app
+      - run: blood build winnet.probe.main -o probe.exe
+      - run: blood build app.main -o netearth.exe
+      - name: Compare with Windows' own tools
+        shell: pwsh
+        run: tools/ci/check-windows.ps1 -Probe .\probe.exe
+      - name: Install
+        shell: powershell
+        run: .\install.ps1
+      - name: Open the window
+        shell: pwsh
+        run: tools/ci/window-windows.ps1 -Exe "$env:LOCALAPPDATA\Programs\NetEarth\netearth.exe" -Out screen.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: windows-screen
+          path: screen.png
+          if-no-files-found: ignore
+      - name: Collect the download
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item netearth.exe, install.ps1, assets/netearth.ico, README.md, LICENSE dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: netearth-windows-x86_64
+          path: dist
