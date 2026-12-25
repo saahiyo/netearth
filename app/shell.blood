@@ -322,6 +322,7 @@ fn drawer(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
             }
             table(s, dw, DRAWER_H - 52.0, mut v)
         }
+        v.on_click(.Hold)
     }
 }
 
@@ -345,6 +346,7 @@ fn selection(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
                 say(mut v, "gone", "This connection is no longer in the history.", 12.0, MUTED)
                 toggle(mut v, "back", "Close", false, .Deselect)
             }
+            v.on_click(.Hold)
         }
         return
     }
@@ -358,6 +360,7 @@ fn selection(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     v.col("chosen", spot(x, y)) { mut v =>
         let st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(PANEL, 0.985)), border: .Some(ui.Color.from_rgb(ACCENT, 0.75)), border_w: 1.0, radius: 16.0, clip_children: true })
         v.col("card", ui.Box { w: .Fixed { pt: card_w }, gap: 6.0, pad: ui.Insets.all(16.0), style: st }) { mut v => place(s, snap, p, card_w - 32.0, mut v) }
+        v.on_click(.Hold)
     }
 }
 
