@@ -37,22 +37,27 @@ fn disc(x: f32, y: f32, r: f32, sides: u64, mid: ui.Color, rim: ui.Color, mut ou
 fn ink(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
 
 /// A place on the globe with the connections that share it.
-pub struct Marker { pub lon: f64, pub lat: f64, pub count: u64, pub fresh: bool, pub label: str }
+pub struct Marker { pub lon: f64, pub lat: f64, pub count: u64, pub fresh: bool }
 
-pub fn markers(snap: app.Snapshot) -> Vec<app.Marker> {
+/// Half-degree cell shared by connections drawn as one marker.
+pub fn place_key(lon: f64, lat: f64) -> (i64, i64) { ((lon * 2.0).to_i64(), (lat * 2.0).to_i64()) }
+
+/// Places of the live connections matching `query`.
+pub fn markers(snap: app.Snapshot, query: str) -> Vec<app.Marker> {
     let out: Vec<app.Marker> = []
     let at: Map<(i64, i64), u64> = Map.new()
-    for c in snap.live {
-        let .Some(l) = snap.located.lookup(c.key.remote.ip) else { continue }
-        let .Some(p) = l.place else { continue }
-        let k = ((p.lon * 2.0).to_i64(), (p.lat * 2.0).to_i64())
-        let fresh = c.phase is .New
-        if at.lookup(k) is .Some(i) {
-            out[i].count += 1
-            if fresh { out[i].fresh = true }
+    for i in 0..snap.live {
+        let r = snap.rows[i]
+        let .Some((lon, lat)) = r.place else { continue }
+        if !r.matches(query) { continue }
+        let k = place_key(lon, lat)
+        let fresh = r.phase is .New
+        if at.lookup(k) is .Some(m) {
+            out[m].count += 1
+            if fresh { out[m].fresh = true }
         } else {
             at.insert(k, out.len())
-            out.push(app.Marker { lon: p.lon, lat: p.lat, count: 1, fresh, label: if p.city.is_empty() { p.country.clone() } else { p.city.clone() } })
+            out.push(app.Marker { lon, lat, count: 1, fresh })
         }
     }
     out
@@ -177,7 +182,7 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
     }
     for p in pins(l, marks) { dot_at(p.x, p.y, pin_radius(p.count), if p.fresh { AMBER } else { TEAL }, mut out) }
     if s.selected is .Some(q) {
-        if l.at(q.0, q.1) is .Some(p) {
+        if l.at(q.lon, q.lat) is .Some(p) {
             for i in 0..32u64 {
                 let a = 0.19634954f32 * i.to_f32()
                 let b = a + 0.19634954f32
@@ -197,20 +202,20 @@ fn dot_at(x: f32, y: f32, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {
 /// The unzoomed globe radius that leaves room for arcs.
 pub fn globe_radius(w: f32, h: f32) -> f64 { ((if w < h { w } else { h }) * 0.42).to_f64() }
 
-/// The place of the pin under the pointer.
-fn hit(l: Lens, marks: [app.Marker], x: f32, y: f32) -> Option<(f64, f64)> {
+/// The pin under the pointer.
+fn hit(l: Lens, marks: [app.Marker], x: f32, y: f32) -> Option<app.Spotted> {
     for p in pins(l, marks) {
         let r = pin_radius(p.count) + 6.0
         let dx = p.x - x
         let dy = p.y - y
-        if dx * dx + dy * dy <= r * r { return .Some((marks[p.lead].lon, marks[p.lead].lat)) }
+        if dx * dx + dy * dy <= r * r { return .Some(app.Spotted { lon: marks[p.lead].lon, lat: marks[p.lead].lat, merged: p.places - 1 }) }
     }
     .None
 }
 
 pub fn globe_panel(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let none: Vec<app.Marker> = []
-    let marks = match s.snap { .Some(snap) => markers(snap), .None => none }
+    let marks = match s.snap { .Some(snap) => markers(snap, s.query), .None => none }
     let l = lens(s, w, h)
     v.col("globe", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         v.tris(map_tris(s, marks, w, h))

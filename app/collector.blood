@@ -2,10 +2,10 @@
 namespace app
 
 pub struct Snapshot {
-    pub live: Vec<core.Conn>
-    pub closed: Vec<core.Conn>
-    /// Lookups for the public addresses in `live` and `closed`.
-    pub located: Map<core.Ip, app.Located>
+    /// Live connections, then recently closed ones, newest first.
+    pub rows: Vec<app.Row>
+    /// How many of `rows` are live.
+    pub live: u64
     pub has_city: bool
     pub has_asn: bool
     pub rates: Vec<core.IfaceRate>
@@ -42,10 +42,12 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) 
         let rates = core.iface_rates(prev, s.ifaces, start - prev_ns)
         prev = s.ifaces.clone()
         prev_ns = start
+        let rows: Vec<app.Row> = []
+        for c in t.live { rows.push(row_of(c, cache)) }
+        for i in 0..t.closed.len() { rows.push(row_of(t.closed[t.closed.len() - 1 - i], cache)) }
         let snap = app.Snapshot {
-            live: t.live.clone()
-            closed: t.closed.clone()
-            located: cache.clone()
+            rows
+            live: t.live.len()
             has_city: city_db is .Some(_)
             has_asn: asn_db is .Some(_)
             rates

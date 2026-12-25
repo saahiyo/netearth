@@ -1,64 +1,102 @@
-/// The live connection table.
+/// The connection table. Only the lines on screen are built, however many match.
 namespace app
 
-pub const INK: u32 = 0xE8EDF4
-pub const MUTED: u32 = 0x8794A6
-pub const BG: u32 = 0x090C10
-pub const PANEL: u32 = 0x10151C
-pub const LINE: u32 = 0x242D38
-pub const TEAL: u32 = 0x38D9C5
-pub const AMBER: u32 = 0xF5B942
-
-pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
-
-pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
-    let root = v.style(ui.Style { bg: .Some(rgb(BG)), pad: ui.Insets.all(16.0) })
-    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
-        map_bar(s, mut v)
-        globe_panel(s, v.width() - 32.0, v.height() - 340.0, mut v)
-        match s.snap {
-            .None => v.text("wait", "Reading connections…", v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
-            .Some(snap) => table(snap, mut v)
-        }
-    }
-}
+const LINE_H: f32 = 28.0
 
 fn cell(mut v: ui.View<app.Msg>, key: str, text: str, w: f32, ink: u32) {
-    let st = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_trim: .None })
+    let st = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     v.text_box(key, text, .Fixed { pt: w }, .Fixed { pt: 16.0 }, st)
 }
 
-fn rate_text(r: Option<u64>) -> str {
-    match r {
-        .None => "–"
-        .Some(b) => if b >= 1_000_000 { "${b / 1_000_000}.${b / 100_000 % 10} MB/s" }
-            else if b >= 1000 { "${b / 1000}.${b / 100 % 10} KB/s" }
-            else { "${b} B/s" }
-    }
+pub fn rate_text(r: Option<u64>) -> str {
+    match r { .None => "–", .Some(b) => "${size_text(b)}/s" }
 }
 
-fn table(snap: app.Snapshot, mut v: ui.View<app.Msg>) {
-    let title = v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
-    v.text("title", "${snap.live.len()} live connections, ${snap.closed.len()} recently closed", title)
+pub fn size_text(b: u64) -> str {
+    if b >= 1_000_000_000 { "${b / 1_000_000_000}.${b / 100_000_000 % 10} GB" }
+    else if b >= 1_000_000 { "${b / 1_000_000}.${b / 100_000 % 10} MB" }
+    else if b >= 1000 { "${b / 1000}.${b / 100 % 10} KB" }
+    else { "${b} B" }
+}
+
+pub fn age_text(r: app.Row) -> str {
+    let t = if r.age_s >= 3600 { "${r.age_s / 3600}h ${r.age_s / 60 % 60}m" } else if r.age_s >= 60 { "${r.age_s / 60}m ${r.age_s % 60}s" } else { "${r.age_s}s" }
+    if r.preexisting { "≥ ${t}" } else { t }
+}
+
+fn place_text(r: app.Row) -> str {
+    if !r.public { return "Local" }
+    if r.country.is_empty() { return "Unknown" }
+    if r.city.is_empty() { r.country.clone() } else { "${r.city}, ${r.iso}" }
+}
+
+/// Column widths for a table `w` wide: process, remote, place, state, down, up, age.
+fn columns(w: f32) -> [f32; 7] {
+    let flex = w - 24.0 - 72.0 - 100.0 - 82.0 - 82.0 - 76.0
+    [flex * 0.27, flex * 0.42, flex * 0.31, 100.0, 82.0, 82.0, 76.0]
+}
+
+fn heading(s: app.State, mut v: ui.View<app.Msg>, key: str, label: str, w: f32, by: app.SortBy) {
+    let on = s.sort == by
+    let text = if !on { label.clone() } else if s.descending { "${label} ↓" } else { "${label} ↑" }
+    let st = v.style(ui.Style { color: .Some(rgb(if on { INK } else { MUTED })), font: ui.Font.sized(11.0, ui.FACE_MEDIUM) })
+    v.text_box(key, text, .Fixed { pt: w }, .Fixed { pt: 16.0 }, st)
+    v.on_click(.Sort { by })
+}
+
+pub fn table(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let panel = v.style(ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 8.0, clip_children: true })
-    v.scroll("rows", ui.Box { h: .Fill, style: panel }) { mut v =>
-        for i in 0..snap.live.len() {
-            let c = snap.live[i]
-            let row = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })
-            v.row_ix(c.id, ui.Box { h: .Fixed { pt: 32.0 }, gap: 12.0, align: .Center, style: row }) { mut v =>
-                match c.process {
-                    .Some(p) => cell(mut v, "proc", "${p.name} (${p.pid})", 200.0, INK)
-                    .None => cell(mut v, "proc", "unavailable", 200.0, MUTED)
+    let c = columns(w)
+    let fit = ((h - 34.0) / LINE_H).to_u64()
+    v.col("table", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: panel }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: 32.0 }, gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            heading(s, mut v, "process", "Process", c[0], .Process)
+            heading(s, mut v, "remote", "Remote address", c[1], .Remote)
+            heading(s, mut v, "place", "Approx. location", c[2], .Country)
+            heading(s, mut v, "state", "State", c[3], .State)
+            heading(s, mut v, "down", "Down", c[4], .Down)
+            heading(s, mut v, "up", "Up", c[5], .Up)
+            heading(s, mut v, "age", "Age", c[6], .Age)
+        }
+        let .Some(snap) = s.snap else { empty(mut v, "Reading connections…"); return }
+        if s.order.is_empty() {
+            empty(mut v, if !s.query.is_empty() { "No connections match your search." } else if s.show_closed { "No connections have closed since monitoring began." } else { "No connections." })
+            return
+        }
+        let first = first_line(s.top, s.order.len(), fit)
+        for i in first..first + fit {
+            if i >= s.order.len() { break }
+            let r = snap.rows[s.order[i]]
+            let picked = s.row == .Some(r.id)
+            let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), bg: if picked { .Some(rgb(0x173A39)) } else { .None }, hover_bg: .Some(rgb(0x161D26)) })
+            v.row_ix(r.id, ui.Box { h: .Fixed { pt: LINE_H }, gap: 12.0, align: .Center, style: st }) { mut v =>
+                match r.pid {
+                    .Some(p) => cell(mut v, "process", "${r.process} (${p})", c[0], INK)
+                    .None => cell(mut v, "process", "unavailable", c[0], MUTED)
                 }
-                cell(mut v, "proto", if c.key.proto is .Tcp { "TCP" } else { "UDP" }, 40.0, MUTED)
-                cell(mut v, "remote", c.key.remote.text(), 340.0, INK)
-                cell(mut v, "local", c.key.local.text(), 220.0, MUTED)
-                cell(mut v, "down", rate_text(c.down_bps), 90.0, INK)
-                cell(mut v, "up", rate_text(c.up_bps), 90.0, INK)
-                cell(mut v, "state", c.state.label(), 130.0, if c.phase is .New { AMBER } else { TEAL })
-                let age = (c.last_ns - c.first_ns) / 1_000_000_000
-                cell(mut v, "age", if c.preexisting { "≥ ${age}s" } else { "${age}s" }, 80.0, MUTED)
+                cell(mut v, "remote", "${r.remote} ${r.proto}", c[1], INK)
+                cell(mut v, "place", place_text(r), c[2], MUTED)
+                cell(mut v, "state", r.state, c[3], if r.phase is .New { AMBER } else if r.phase is .Closed { MUTED } else { TEAL })
+                cell(mut v, "down", rate_text(r.down_bps), c[4], INK)
+                cell(mut v, "up", rate_text(r.up_bps), c[5], INK)
+                cell(mut v, "age", age_text(r), c[6], MUTED)
             }
+            v.on_click(.Select { id: r.id })
         }
     }
+    v.on_input { move e => match e.kind {
+        .Wheel { dy, .. } => .Send(.Scroll { by: if dy < 0.0 { -3.0 } else { 3.0 } })
+        _ => .Pass
+    } }
+}
+
+/// The first line to build, keeping the last page full.
+pub fn first_line(top: f32, count: u64, fit: u64) -> u64 {
+    let most = if count > fit { count - fit } else { 0 }
+    let at = if top > 0.0 { top.to_u64() } else { 0 }
+    if at > most { most } else { at }
+}
+
+fn empty(mut v: ui.View<app.Msg>, text: str) {
+    v.text("empty", text, v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(12.0) }))
 }
