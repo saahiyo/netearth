@@ -1,9 +1,6 @@
 /// Draws the globe with the renderer's own triangles; `globe` does the geometry.
 namespace app
 
-pub const VIOLET: u32 = 0xA78BFA
-pub const BLUE: u32 = 0x60A5FA
-
 /// Edges shared with a neighbouring triangle. Direct3D softens every other edge, which would show
 /// as seams.
 const SPOKES: u32 = 40
@@ -116,8 +113,8 @@ fn pins(l: Lens, marks: [app.Marker]) -> Vec<Pin> {
 }
 
 fn pin_radius(count: u64) -> f32 {
-    let r = 3.0 + std.f32.sqrt(count.to_f32())
-    if r > 10.0 { 10.0 } else { r }
+    let r = 2.0 + 0.5 * std.f32.sqrt(count.to_f32())
+    if r > 6.0 { 6.0 } else { r }
 }
 
 fn grid_line(l: Lens, a: (f64, f64), b: (f64, f64), mut out: Vec<ui.engine.TriInst>) {
@@ -125,7 +122,7 @@ fn grid_line(l: Lens, a: (f64, f64), b: (f64, f64), mut out: Vec<ui.engine.TriIn
     let .Some(q) = l.at(b.0, b.1) else { return }
     // The flat map wraps at its seam.
     if std.f32.abs(p.0 - q.0) > l.cx { return }
-    let c = ink(LINE, 0.55)
+    let c = ink(INK, 0.010)
     ribbon(p.0, p.1, q.0, q.1, 0.8, c, c, mut out)
 }
 
@@ -141,52 +138,97 @@ fn graticule(l: Lens, mut out: Vec<ui.engine.TriInst>) {
     }
 }
 
-fn ground(world: globe.World, l: Lens, stride: u64, mut out: Vec<ui.engine.TriInst>) {
-    let land: Vec<globe.Dot> = []
+fn mix(a: u32, b: u32, t: f32) -> ui.Color {
+    let k = if t < 0.0 { 0.0f32 } else if t > 1.0 { 1.0f32 } else { t }
+    let part: fn(u32, u32, u32, f32) -> u32 = { a, b, shift, k =>
+        let x = ((a >> shift) & 255).to_f32()
+        let y = ((b >> shift) & 255).to_f32()
+        (x + (y - x) * k + 0.5).to_u32() << shift
+    }
+    ink(part(a, b, 16, k) | part(a, b, 8, k) | part(a, b, 0, k), 1.0)
+}
+
+/// Land is lit from the top of the window.
+fn soil(y: f32, half: f32) -> ui.Color { mix(0x2A2C36, 0x14161C, (y / half + 1.0) * 0.5) }
+
+/// Fixed stars, thinned out by hashing their index.
+fn stars(w: f32, h: f32, mut out: Vec<ui.engine.TriInst>) {
+    for i in 0..110u64 {
+        let k = (i * 2654435761) % 4294967296
+        let x = (k % 9973).to_f32() / 9973.0 * w
+        let y = (k / 9973 % 7919).to_f32() / 7919.0 * h
+        let c = if i % 7 == 0 { ink(ACCENT, 0.85) } else { ink(INK, 0.18 + (i % 5).to_f32() * 0.10) }
+        disc(x, y, if i % 11 == 0 { 1.5f32 } else { 0.9f32 }, 4, c, c, mut out)
+    }
+}
+
+/// A ring from radius `r0` to `r1`, strongest at the top like sunrise seen from orbit.
+fn halo(l: Lens, r0: f32, r1: f32, hue: u32, a0: f32, a1: f32, floor: f32, mut out: Vec<ui.engine.TriInst>) {
+    let n: u64 = 144
+    let step = 6.2831853f32 / n.to_f32()
+    let (px, py, pk) = (1.0f32, 0.0f32, floor + (1.0 - floor) * 0.125)
+    for i in 1..n + 1 {
+        let t = step * i.to_f32()
+        let x = std.f32.cos(t)
+        let y = std.f32.sin(t)
+        let up = 0.5 - 0.5 * y
+        let k = floor + (1.0 - floor) * up * up * up
+        let (a, b) = (ink(hue, a0 * pk), ink(hue, a0 * k))
+        let (c, d) = (ink(hue, a1 * pk), ink(hue, a1 * k))
+        out.push(ui.engine.tri_inst(l.cx + px * r0, l.cy + py * r0, l.cx + x * r0, l.cy + y * r0, l.cx + x * r1, l.cy + y * r1, a, b, d, 1.0, ui.engine.NO_CLIP, SHARP))
+        out.push(ui.engine.tri_inst(l.cx + px * r0, l.cy + py * r0, l.cx + x * r1, l.cy + y * r1, l.cx + px * r1, l.cy + py * r1, a, d, c, 1.0, ui.engine.NO_CLIP, SHARP))
+        px = x
+        py = y
+        pk = k
+    }
+}
+
+fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
+    let land: Vec<globe.Face> = []
     let segs: Vec<globe.Seg> = []
+    let half = if l.flat { l.cy } else { l.view.radius }
     if l.flat {
-        world.flat_land(l.cam, l.scale, l.cx, l.cy, stride, mut land)
+        world.flat_land(l.cam, l.scale, l.cx, l.cy, mut land)
         world.flat_outlines(l.cam, l.scale, l.cx, l.cy, mut segs)
     } else {
-        disc(l.cx, l.cy, l.view.radius * 1.10, 96, ink(TEAL, 0.10), ink(TEAL, 0.0), mut out)
-        disc(l.cx, l.cy, l.view.radius, 96, ink(0x101A22, 1.0), ink(0x0B1016, 1.0), mut out)
-        world.land(l.view, l.cx, l.cy, stride, mut land)
+        let r = l.view.radius
+        halo(l, r, r * 1.045, 0x1E6BFF, 0.30, 0.07, 0.0, mut out)
+        halo(l, r * 1.045, r * 1.13, 0x1E6BFF, 0.07, 0.0, 0.0, mut out)
+        halo(l, r, r + 10.0, ACCENT, 0.70, 0.0, 0.01, mut out)
+        disc(l.cx, l.cy, r, 144, ink(0x0D0F15, 1.0), ink(0x0A0C11, 1.0), mut out)
+        world.land(l.view, l.cx, l.cy, mut land)
         world.outlines(l.view, l.cx, l.cy, mut segs)
     }
-    graticule(l, mut out)
-    for d in land {
-        let c = ink(MUTED, 0.12 + 0.38 * d.glow)
-        disc(l.cx + d.x, l.cy + d.y, 1.5, 4, c, c, mut out)
+    for f in land {
+        out.push(ui.engine.tri_inst(l.cx + f.x0, l.cy + f.y0, l.cx + f.x1, l.cy + f.y1, l.cx + f.x2, l.cy + f.y2, soil(f.y0, half), soil(f.y1, half), soil(f.y2, half), 1.0, ui.engine.NO_CLIP, SHARP))
     }
+    graticule(l, mut out)
     for s in segs {
-        let c = ink(0x5B7186, 0.20 + 0.70 * s.glow)
-        ribbon(l.cx + s.x0, l.cy + s.y0, l.cx + s.x1, l.cy + s.y1, 1.0, c, c, mut out)
+        let c = ink(0x4A4F5E, 0.15 + 0.35 * s.glow)
+        ribbon(l.cx + s.x0, l.cy + s.y0, l.cx + s.x1, l.cy + s.y1, 0.9, c, c, mut out)
     }
     if l.flat { return }
     let r = l.view.radius
-    let rim = ink(TEAL, 0.35)
-    for i in 0..96u64 {
-        let a = 0.06544985f32 * i.to_f32()
-        let b = a + 0.06544985f32
-        ribbon(l.cx + r * std.f32.cos(a), l.cy + r * std.f32.sin(a), l.cx + r * std.f32.cos(b), l.cy + r * std.f32.sin(b), 1.2, rim, rim, mut out)
-    }
+    halo(l, r, r * 0.955, ACCENT, 0.16, 0.0, 0.0, mut out)
+    halo(l, r - 1.0, r + 1.6, GLOW, 1.0, 0.6, 0.03, mut out)
 }
 
 /// Everything on the map, in a `w` by `h` box.
 pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
     let out: Vec<ui.engine.TriInst> = []
     let l = lens(s, w, h)
-    // Fewer land dots while frames are slow.
-    ground(s.world, l, if s.animating() && s.frame_ns > 60_000_000 { 3 } else { 1 }, mut out)
+    stars(w, h, mut out)
+    ground(s.world, l, mut out)
 
     if s.settings.heat {
         for m in marks {
             let .Some((x, y)) = l.at(m.lon, m.lat) else { continue }
             let r = 26.0 + 9.0 * std.f32.sqrt(m.count.to_f32())
-            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(AMBER, 0.42), ink(VIOLET, 0.0), mut out)
+            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(ACCENT, 0.42), ink(ACCENT, 0.0), mut out)
         }
     }
 
+    let chosen = s.chosen()
     if s.home() is .Some(o) {
         let from = globe.on_sphere(o.lon, o.lat)
         if !s.settings.heat {
@@ -201,33 +243,47 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
                 } else {
                     globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, mut arcs)
                 }
-                let hue = if m.fresh { AMBER } else { TEAL }
+                let picked = chosen == .Some(place_key(m.lon, m.lat))
+                let hue = if m.fresh || picked { GLOW } else { ACCENT }
                 let grown = s.growth(m)
                 for a in arcs {
                     if a.glow > grown { continue }
-                    let c = ink(hue, 0.15 + 0.75 * a.glow)
-                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 1.6, c, c, mut out)
+                    // Brightest at both ends, as if lit by the cities.
+                    let k = std.f32.abs(a.glow - 0.5) * 2.0
+                    let core = ink(hue, 0.45 + 0.5 * k * k)
+                    let haze = ink(ACCENT, 0.10 + 0.12 * k)
+                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
+                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, if picked { 1.8f32 } else { 1.1f32 }, core, core, mut out)
                 }
             }
         }
-        if l.at(o.lon, o.lat) is .Some(p) { dot_at(p.0, p.1, 4.0, BLUE, mut out) }
+        if l.at(o.lon, o.lat) is .Some(p) { dot_at(p.0, p.1, 3.2, INK, mut out) }
     }
     for p in pins(l, marks) {
         let beat = s.pulse(marks[p.lead])
-        if beat > 0.0 { disc(p.x, p.y, pin_radius(p.count) * (3.0 + 4.0 * (1.0 - beat)), 28, ink(AMBER, 0.35 * beat), ink(AMBER, 0.0), mut out) }
-        dot_at(p.x, p.y, pin_radius(p.count), if p.fresh { AMBER } else { TEAL }, mut out)
+        if beat > 0.0 { disc(p.x, p.y, pin_radius(p.count) * (4.0 + 6.0 * (1.0 - beat)), 28, ink(GLOW, 0.40 * beat), ink(ACCENT, 0.0), mut out) }
+        dot_at(p.x, p.y, pin_radius(p.count), if p.fresh { INK } else { GLOW }, mut out)
     }
     if s.selected is .Some(q) {
         if l.at(q.lon, q.lat) is .Some(p) {
             for i in 0..32u64 {
                 let a = 0.19634954f32 * i.to_f32()
                 let b = a + 0.19634954f32
-                let c = ink(INK, 0.9)
-                ribbon(p.0 + 15.0 * std.f32.cos(a), p.1 + 15.0 * std.f32.sin(a), p.0 + 15.0 * std.f32.cos(b), p.1 + 15.0 * std.f32.sin(b), 1.2, c, c, mut out)
+                let c = ink(GLOW, 0.9)
+                ribbon(p.0 + 12.0 * std.f32.cos(a), p.1 + 12.0 * std.f32.sin(a), p.0 + 12.0 * std.f32.cos(b), p.1 + 12.0 * std.f32.sin(b), 1.2, c, c, mut out)
             }
         }
     }
     out
+}
+
+/// The place of the selected marker or connection.
+fn State.chosen(s: app.State) -> Option<(i64, i64)> {
+    if s.selected is .Some(q) { return .Some(place_key(q.lon, q.lat)) }
+    let .Some(id) = s.row else { return .None }
+    let .Some(snap) = s.snap else { return .None }
+    for r in snap.rows { if r.id == id { let .Some(p) = r.place else { return .None }; return .Some(place_key(p.0, p.1)) } }
+    .None
 }
 
 /// How much of the arc to a new place is drawn, 0 to 1.
@@ -247,12 +303,12 @@ fn State.pulse(s: app.State, m: app.Marker) -> f32 {
 }
 
 fn dot_at(x: f32, y: f32, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {
-    disc(x, y, r * 3.0, 20, ink(hue, 0.45), ink(hue, 0.0), mut out)
+    disc(x, y, r * 3.6, 20, ink(ACCENT, 0.55), ink(ACCENT, 0.0), mut out)
     disc(x, y, r, 16, ink(hue, 1.0), ink(hue, 0.85), mut out)
 }
 
-/// The unzoomed globe radius that leaves room for arcs.
-pub fn globe_radius(w: f32, h: f32) -> f64 { ((if w < h { w } else { h }) * 0.42).to_f64() }
+/// The unzoomed globe spans the window's height.
+pub fn globe_radius(w: f32, h: f32) -> f64 { (if w < h { w * 0.48 } else { h * 0.485 }).to_f64() }
 
 /// The pin under the pointer.
 fn hit(l: Lens, marks: [app.Marker], x: f32, y: f32) -> Option<app.Spotted> {
@@ -282,31 +338,6 @@ pub fn globe_panel(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     } }
 }
 
-/// Map controls and what the map is showing.
-pub fn map_bar(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
-    v.row("mapbar", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        toggle(mut v, "flat", if s.settings.flat { "Globe" } else { "Flat map" }, false, .ToggleFlat)
-        toggle(mut v, "heat", "Heatmap", s.settings.heat, .ToggleHeat)
-        toggle(mut v, "reset", "Reset view", false, .ResetView)
-        toggle(mut v, "table", if s.immersive { "Show table" } else { "Hide table" }, false, .ToggleTable)
-        toggle(mut v, "home", if s.placing { "Click the map…" } else { "Set my location" }, s.placing, .PlaceHome)
-        // The note would wrap; the table heading and details panel also say "approximate".
-        if w < 860.0 { return }
-        let note = if s.save_failed { "Could not save settings." }
-            else if s.home() is .None { "Set your location to draw arcs." }
-            else { "Locations are approximate. Arcs are not network routes." }
-        v.text("note", note, v.style(ui.Style { color: .Some(rgb(if s.save_failed { AMBER } else { MUTED })), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-    }
-}
-
-fn toggle(mut v: ui.View<app.Msg>, key: str, label: str, on: bool, move msg: app.Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(rgb(if on { 0x173A39 } else { 0x161D26 })), hover_bg: .Some(rgb(LINE)), border: .Some(rgb(if on { TEAL } else { LINE })), border_w: 1.0
-        radius: 6.0, pad: ui.Insets.xy(12.0, 6.0), color: .Some(rgb(INK)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
-    })
-    v.button_styled(key, label, st, move msg)
-}
-
 /// The mark: a globe of three meridians with three linked nodes, in a `size` box.
 pub fn logo_tris(size: f32) -> Vec<ui.engine.TriInst> {
     let out: Vec<ui.engine.TriInst> = []
@@ -321,7 +352,7 @@ pub fn logo_tris(size: f32) -> Vec<ui.engine.TriInst> {
         }
     }
     let nodes: [(f32, f32); 3] = [(c - r * 0.72, c + r * 0.38), (c + r * 0.10, c - r * 0.48), (c + r * 0.76, c + r * 0.30)]
-    let t = ink(TEAL, 1.0)
+    let t = ink(ACCENT, 1.0)
     for i in 1..3u64 { ribbon(nodes[i - 1].0, nodes[i - 1].1, nodes[i].0, nodes[i].1, 1.5, t, t, mut out) }
     for n in nodes { disc(n.0, n.1, size * 0.085, 16, t, t, mut out) }
     out

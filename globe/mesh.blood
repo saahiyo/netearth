@@ -4,22 +4,23 @@ namespace globe
 @derive(Copy, Show)
 pub struct Seg { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub glow: f32 }
 
+/// A projected piece of land.
 @derive(Copy, Show)
-pub struct Dot { pub x: f32, pub y: f32, pub glow: f32 }
+pub struct Face { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub x2: f32, pub y2: f32 }
 
 /// The world on the unit sphere. `starts[i]..starts[i + 1]` are the points of outline `i`.
 pub struct World {
     points: Vec<globe.Vec3>
     starts: Vec<u64>
-    dots: Vec<globe.Vec3>
     degrees: Vec<(f64, f64)>
-    dot_degrees: Vec<(f64, f64)>
+    /// Corners of the land triangles, three to each.
+    corners: Vec<globe.Vec3>
+    corner_degrees: Vec<(f64, f64)>
 }
 
 pub fn World.load() -> globe.World {
     let points: Vec<globe.Vec3> = []
     let degrees: Vec<(f64, f64)> = []
-    let dot_degrees: Vec<(f64, f64)> = []
     let starts: Vec<u64> = [0]
     let i: u64 = 0
     while i < OUTLINES.len() {
@@ -29,13 +30,14 @@ pub fn World.load() -> globe.World {
         degrees.push((lon, lat))
         i += 4
     }
-    let dots: Vec<globe.Vec3> = []
-    for k in 0..DOTS.len() / 4 {
-        let (lon, lat) = take(DOTS, k * 4)
-        dots.push(on_sphere(lon, lat))
-        dot_degrees.push((lon, lat))
+    let corners: Vec<globe.Vec3> = []
+    let corner_degrees: Vec<(f64, f64)> = []
+    for k in 0..LAND.len() / 4 {
+        let (lon, lat) = take(LAND, k * 4)
+        corners.push(on_sphere(lon, lat))
+        corner_degrees.push((lon, lat))
     }
-    globe.World { points, starts, dots, degrees, dot_degrees }
+    globe.World { points, starts, degrees, corners, corner_degrees }
 }
 
 fn within(x: f32, y: f32, hw: f32, hh: f32) -> bool {
@@ -76,14 +78,25 @@ fn horizon(v: globe.View, seen: globe.Vec3, hidden: globe.Vec3) -> globe.Vec3 {
     globe.Vec3 { x: x * v.radius / n, y: y * v.radius / n, z: 0.0 }
 }
 
-/// Appends every `stride`th visible land dot; a larger stride draws less on slow hardware.
-pub fn World.land(w: globe.World, v: globe.View, hw: f32, hh: f32, stride: u64, mut out: Vec<globe.Dot>) {
-    let i: u64 = 0
-    while i < w.dots.len() {
-        let p = v.project(w.dots[i])
-        if p.z > 0.0 && within(p.x, p.y, hw, hh) { out.push(globe.Dot { x: p.x, y: p.y, glow: p.z }) }
-        i += if stride == 0 { 1 } else { stride }
+/// Appends the visible land. A triangle over the horizon is pulled in to the globe's edge.
+pub fn World.land(w: globe.World, v: globe.View, hw: f32, hh: f32, mut out: Vec<globe.Face>) {
+    for i in 0..w.corners.len() / 3 {
+        let a = v.project(w.corners[i * 3])
+        let b = v.project(w.corners[i * 3 + 1])
+        let c = v.project(w.corners[i * 3 + 2])
+        if a.z <= 0.0 && b.z <= 0.0 && c.z <= 0.0 { continue }
+        if a.x < 0.0 - hw && b.x < 0.0 - hw && c.x < 0.0 - hw || a.x > hw && b.x > hw && c.x > hw { continue }
+        if a.y < 0.0 - hh && b.y < 0.0 - hh && c.y < 0.0 - hh || a.y > hh && b.y > hh && c.y > hh { continue }
+        let (p, q, r) = (rimmed(v, a), rimmed(v, b), rimmed(v, c))
+        out.push(globe.Face { x0: p.x, y0: p.y, x1: q.x, y1: q.y, x2: r.x, y2: r.y })
     }
+}
+
+fn rimmed(v: globe.View, p: globe.Vec3) -> globe.Vec3 {
+    if p.z >= 0.0 { return p }
+    let n = std.f32.sqrt(p.x * p.x + p.y * p.y)
+    if n <= 0.0 { return p }
+    globe.Vec3 { x: p.x * v.radius / n, y: p.y * v.radius / n, z: 0.0 }
 }
 
 /// Appends an arc from `a` to `b`, lifted in proportion to the angle between them. It connects
@@ -93,7 +106,10 @@ pub fn arc(v: globe.View, a: globe.Vec3, b: globe.Vec3, steps: u64, mut out: Vec
     let angle = std.f32.acos(if c > 1.0 { 1.0 } else if c < -1.0 { -1.0 } else { c })
     if angle < 0.002 || steps == 0 { return }
     let s = std.f32.sin(angle)
-    let lift = 0.04 + 0.14 * angle
+    let lift = 0.012 + 0.045 * angle
+    // Bowed to one side, so lines to places in the same direction fan out instead of overlapping.
+    let n = globe.Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+    let bow = if s < 0.05 { 0.0f32 } else { 0.13 * angle / s }
     let was = v.project(a)
     for i in 1..steps + 1 {
         let t = i.to_f32() / steps.to_f32()
@@ -101,7 +117,11 @@ pub fn arc(v: globe.View, a: globe.Vec3, b: globe.Vec3, steps: u64, mut out: Vec
         let (ka, kb, kn) = if s < 0.001 { (std.f32.cos(angle * t), 0.0f32, std.f32.sin(angle * t)) }
             else { (std.f32.sin(angle * (1.0 - t)) / s, std.f32.sin(angle * t) / s, 0.0f32) }
         let h = 1.0 + lift * 4.0 * t * (1.0 - t)
-        let p = globe.Vec3 { x: (a.x * ka + b.x * kb) * h, y: (a.y * ka + b.y * kb) * h, z: (a.z * ka + b.z * kb + kn) * h }
+        let d = bow * 4.0 * t * (1.0 - t)
+        let g = globe.Vec3 { x: a.x * ka + b.x * kb + n.x * d, y: a.y * ka + b.y * kb + n.y * d, z: a.z * ka + b.z * kb + kn + n.z * d }
+        // Back onto the ground after the sideways push, then up.
+        let up = h / std.f32.sqrt(dot(g, g))
+        let p = globe.Vec3 { x: g.x * up, y: g.y * up, z: g.z * up }
         let q = v.project(p)
         if v.shows(was) && v.shows(q) { out.push(globe.Seg { x0: was.x, y0: was.y, x1: q.x, y1: q.y, glow: t }) }
         was = q

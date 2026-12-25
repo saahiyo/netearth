@@ -11,6 +11,17 @@ pub fn on_sphere(lon: f64, lat: f64) -> globe.Vec3 {
     globe.Vec3 { x: (c * std.f64.cos(lon * r)).to_f32(), y: (c * std.f64.sin(lon * r)).to_f32(), z: std.f64.sin(lat * r).to_f32() }
 }
 
+/// Kilometres along the ground between two places.
+pub fn distance_km(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let p = on_sphere(a.0, a.1)
+    let q = on_sphere(b.0, b.1)
+    let dx = (p.x - q.x).to_f64()
+    let dy = (p.y - q.y).to_f64()
+    let dz = (p.z - q.z).to_f64()
+    let half = std.f64.sqrt(dx * dx + dy * dy + dz * dz) * 0.5
+    2.0 * 6371.0 * std.f64.asin(if half > 1.0 { 1.0 } else { half })
+}
+
 @derive(Copy, Eq, Show)
 pub struct Camera {
     /// The place at the centre of the view, in degrees.
@@ -36,6 +47,8 @@ pub fn Camera.drag(c: globe.Camera, dx: f64, dy: f64, radius: f64) -> globe.Came
     let k = 57.29577951308232 / (radius * c.zoom)
     globe.Camera { lon: wrap(c.lon - dx * k), lat: clamp(c.lat + dy * k, -85.0, 85.0), zoom: c.zoom }
 }
+
+pub fn Camera.turned(c: globe.Camera, lon: f64) -> globe.Camera { globe.Camera { lon: wrap(lon), lat: c.lat, zoom: c.zoom } }
 
 pub fn Camera.zoomed(c: globe.Camera, by: f64) -> globe.Camera {
     globe.Camera { lon: c.lon, lat: c.lat, zoom: clamp(c.zoom * by, MIN_ZOOM, MAX_ZOOM) }
