@@ -2,6 +2,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 permissions:
   contents: read
@@ -61,3 +62,24 @@ jobs:
         with:
           name: netearth-windows-x86_64
           path: dist
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: netearth-windows-x86_64
+          path: netearth-windows-x86_64
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -r netearth-windows-x86_64.zip netearth-windows-x86_64
+          sha256sum netearth-windows-x86_64.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "NetEarth $GITHUB_REF_NAME" netearth-windows-x86_64.zip SHA256SUMS.txt
