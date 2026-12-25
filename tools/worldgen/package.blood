@@ -1,5 +1,8 @@
+/// `blood run tools.worldgen.main -- COUNTRIES.geojson OUT.blood`: Natural Earth to `globe`'s mesh.
 Package {
-    name: "worldgen"
+    name: "tools.worldgen"
     version: "0.1.0"
-    caps: []
+    entry: "tools.worldgen.main"
+    caps: [.Fs, .Clock, .Env, .Stdio]
+    deps: [Dep { name: "globe" }]
 }

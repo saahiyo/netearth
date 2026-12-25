@@ -1,3 +1,4 @@
+/// Globe geometry: the world mesh, camera, projection and arcs. Pure; it draws nothing.
 Package {
     name: "globe"
     version: "0.1.0"

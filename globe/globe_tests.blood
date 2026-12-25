@@ -1,0 +1,62 @@
+namespace globe
+
+fn near(a: f64, b: f64, by: f64) -> bool { std.f64.abs(a - b) < by }
+
+test "the camera centre projects to the middle, east is right and north is up" {
+    let v = globe.Camera { lon: 77.0, lat: 28.0 }.view(100.0)
+    let c = v.project(on_sphere(77.0, 28.0))
+    assert std.f32.abs(c.x) < 0.01 && std.f32.abs(c.y) < 0.01 && c.z > 0.999
+    assert v.project(on_sphere(87.0, 28.0)).x > 5.0
+    assert v.project(on_sphere(77.0, 38.0)).y < -5.0
+    assert !v.shows(v.project(on_sphere(-103.0, -28.0)))
+}
+
+test "pick undoes project" {
+    let cam = globe.Camera { lon: -100.0, lat: 35.0, zoom: 1.7 }
+    let p = cam.view(200.0).project(on_sphere(-80.0, 10.0))
+    let .Some((lon, lat)) = cam.pick(200.0, p.x, p.y) else { assert false; return }
+    assert near(lon, -80.0, 0.05) && near(lat, 10.0, 0.05)
+    assert cam.pick(200.0, 999.0, 0.0) is .None
+}
+
+test "dragging carries the ground with the pointer and stops at the poles" {
+    let cam = globe.Camera { lon: 0.0, lat: 0.0 }
+    let p = cam.drag(10.0, 0.0, 300.0).view(300.0).project(on_sphere(0.0, 0.0))
+    assert std.f32.abs(p.x - 10.0) < 0.05
+    assert cam.drag(0.0, 99999.0, 300.0).lat == 85.0
+    assert cam.zoomed(1000.0).zoom == MAX_ZOOM
+}
+
+test "a camera move crosses the date line the short way" {
+    let m = globe.Camera { lon: 170.0 }.toward(globe.Camera { lon: -170.0 }, 0.5)
+    assert near(std.f64.abs(m.lon), 180.0, 0.001)
+}
+
+test "the whole world loads and nothing is drawn outside the globe" {
+    let w = World.load()
+    assert w.points.len() > 7000 && w.dots.len() > 5000
+    let v = globe.Camera { lon: 20.0 }.view(300.0)
+    let segs: Vec<globe.Seg> = []
+    w.outlines(v, 9999.0, 9999.0, mut segs)
+    assert segs.len() > 2000
+    for s in segs { assert s.x1 * s.x1 + s.y1 * s.y1 <= 300.1 * 300.1 }
+    let few: Vec<globe.Seg> = []
+    w.outlines(v, 50.0, 50.0, mut few)
+    assert few.len() < segs.len()
+}
+
+test "arcs reach their ends, hide behind the globe, and survive antipodes" {
+    let v = globe.Camera { lon: 0.0, lat: 0.0 }.view(100.0)
+    let out: Vec<globe.Seg> = []
+    let b = on_sphere(40.0, 10.0)
+    arc(v, on_sphere(-40.0, 0.0), b, 32, mut out)
+    assert out.len() == 32
+    let end = v.project(b)
+    assert std.f32.abs(out[31].x1 - end.x) < 0.1 && std.f32.abs(out[31].y1 - end.y) < 0.1
+    let back: Vec<globe.Seg> = []
+    arc(v, on_sphere(170.0, 0.0), on_sphere(-170.0, 0.0), 32, mut back)
+    assert back.len() == 0
+    let far: Vec<globe.Seg> = []
+    arc(v, on_sphere(0.0, 0.0), on_sphere(180.0, 0.0), 32, mut far)
+    for s in far { assert std.f32.is_finite(s.x1) && std.f32.is_finite(s.y1) }
+}
