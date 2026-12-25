@@ -1,0 +1,54 @@
+/// Preferences, stored as `key=value` lines in `$XDG_CONFIG_HOME/netearth/settings`.
+namespace app
+
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    pub home: Option<core.Spot> = .None
+    pub flat: bool = false
+    pub heat: bool = false
+    pub reduce_motion: bool = false
+}
+
+pub fn config_dir() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !base.is_empty() { return "${base}/netearth" }
+    "${std.sys.Env.var("HOME") ?? "."}/.config/netearth"
+}
+
+fn milli(v: f64) -> i64 { std.f64.round(v * 1000.0).to_i64() }
+
+pub fn Settings.text(s: app.Settings) -> str {
+    let out = "flat=${s.flat}\nheat=${s.heat}\nreduce_motion=${s.reduce_motion}\n"
+    if s.home is .Some(h) { out.push("home_lon=${milli(h.lon)}\nhome_lat=${milli(h.lat)}\n") }
+    out
+}
+
+/// Unknown keys and bad values are ignored, so an edited or newer file still loads.
+pub fn Settings.parse(text: str) -> app.Settings {
+    let s = app.Settings {}
+    let lon: Option<i64> = .None
+    let lat: Option<i64> = .None
+    for line in text.split("\n") {
+        let cut = line.find("=") ?? line.len()
+        if cut == line.len() { continue }
+        let v: str = line[cut + 1..].trim().clone()
+        let k: str = line[..cut].clone()
+        if k == "flat" { s.flat = v == "true" }
+        if k == "heat" { s.heat = v == "true" }
+        if k == "reduce_motion" { s.reduce_motion = v == "true" }
+        if k == "home_lon" { lon = try { .Some(std.num.parse_i64(v)?) } catch { _ => .None } }
+        if k == "home_lat" { lat = try { .Some(std.num.parse_i64(v)?) } catch { _ => .None } }
+    }
+    if lon is .Some(x) {
+        if lat is .Some(y) {
+            if x >= -180000 && x <= 180000 && y >= -90000 && y <= 90000 {
+                s.home = .Some(core.Spot { lon: x.to_f64() / 1000.0, lat: y.to_f64() / 1000.0 })
+            }
+        }
+    }
+    s
+}
+
+pub fn Settings.load(dir: str) -> app.Settings needs { std.sys.Fs } {
+    app.Settings.parse(std.sys.Fs.read_text("${dir}/settings") ?? "")
+}
