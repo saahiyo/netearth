@@ -2,7 +2,7 @@
 namespace app
 
 /// Frames further apart than this belong to different movements.
-const PAUSE_NS: u64 = 150_000_000
+const PAUSE_NS: u64 = 600_000_000
 
 /// Counts frames the window handed to the screen. A still window shows none, so the rate covers
 /// only the time something was moving.
@@ -42,7 +42,7 @@ pub fn Meter.shown(mut m: app.Meter, presented: u64, now_ns: u64) {
 
 /// Closes a second and reads off its figures.
 pub fn Meter.tick(mut m: app.Meter, usage: Option<core.Usage>) {
-    m.fps = if m.frames >= 3 { .Some(m.frames.to_f64() * 1_000_000_000.0 / m.moving_ns.to_f64()) } else { .None }
+    m.fps = if m.frames >= 2 { .Some(m.frames.to_f64() * 1_000_000_000.0 / m.moving_ns.to_f64()) } else { .None }
     m.gap_ms = m.worst_ns.to_f64() / 1_000_000.0
     m.frames = 0
     m.moving_ns = 0
@@ -71,7 +71,7 @@ pub fn Meter.text(m: app.Meter) -> str {
 pub fn Meter.line(m: app.Meter) -> str {
     let n: fn(Option<u64>) -> str = { v => match v { .Some(x) => "${x}", .None => "" } }
     let f: fn(Option<f64>) -> str = { v => match v { .Some(x) => tenths(x), .None => "" } }
-    "${f(m.fps)},${if m.fps is .Some(_) { tenths(m.gap_ms) } else { "" }},${f(m.cpu)},${m.memory},${n(m.opened_ms)},${n(m.ready_ms)}\n"
+    "${m.seen},${f(m.fps)},${if m.fps is .Some(_) { tenths(m.gap_ms) } else { "" }},${f(m.cpu)},${m.memory},${n(m.opened_ms)},${n(m.ready_ms)}\n"
 }
 
-pub const LOG_HEAD: str = "fps,longest_gap_ms,cpu_percent_of_core,memory_bytes,opened_ms,ready_ms\n"
+pub const LOG_HEAD: str = "frames_total,fps,longest_gap_ms,cpu_percent_of_core,memory_bytes,opened_ms,ready_ms\n"

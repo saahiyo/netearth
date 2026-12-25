@@ -6,6 +6,8 @@
 
 - Live TCP and UDP connections with process, addresses, state, age and speed
 - A full-window globe or flat map with a line to each place, clustered markers and a heatmap
+- Click applications in the list to show only their lines, each in its own colour
+- Full screen with just the globe: press F or *Full screen*, and Esc to come back
 - Search, sorting, history, traffic by application, country and network, CSV and JSON export
 
 NetEarth reads connections and looks up locations on your computer. The app itself sends nothing over the network.
@@ -64,6 +66,8 @@ On that Windows 11 laptop, v0.2.0 with about 65 live connections, in a maximized
 
 On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core and 200 MB of memory over 20 seconds with nobody touching it. Most of that is drawing in software.
 
+To measure your own machine, turn on *Settings > Show performance*. It shows frames per second counted by the app as it hands them to the screen, plus processor use, memory and startup time. Set `NETEARTH_PERF_LOG` to a file path to save a line of these figures every second.
+
 ## Develop
 
 `blood test core geo globe tcpdiag winnet app` runs the tests, and `blood check app` checks the app. A bare `blood check` stops on a guide example inside the copied BloodLang UI package.
@@ -77,7 +81,7 @@ On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core an
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |
 | `tools/worldgen` | Builds the world shapes from Natural Earth |
-| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with three changes: a higher triangle limit in `ui/win/d3d12_win.c`, a window icon in `ui/win/shell_win.c`, and a faster path for large meshes in `ui/gpu/encode.blood` |
+| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with four changes: a higher triangle limit in `ui/win/d3d12_win.c`, a window icon in `ui/win/shell_win.c`, a faster path for large meshes in `ui/gpu/encode.blood`, and a count of frames shown in `ui/window/shell.blood` |
 
 Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
 

@@ -89,6 +89,8 @@ pub struct State {
     /// Whether the window covers its screen now, and whether going immersive made it so.
     pub full: bool = false
     pub filled: bool = false
+    /// Whether the window has covered its screen since going immersive.
+    pub covered: bool = false
     pub stirred_ns: u64 = 0
     pub meter: app.Meter = app.Meter {}
     pub sort: app.SortBy = .Down
@@ -316,6 +318,9 @@ fn watch(mut s: app.State, mut r: ui.app.Runner<ui.app.Main, app.Msg>) needs { u
         if r.window(ui.app.MAIN) is .Some(i) {
             let f = std.simd.f32x4.to_array(d.frame)
             s.full = i.w >= f[2] - 1.0 && i.h >= f[3] - 1.0
+            // Leaving full screen with F11 brings the menu back too.
+            if s.immersed && s.full { s.covered = true }
+            if s.immersed && s.covered && !s.full { s.immersed = false }
         }
     }
 }
@@ -403,6 +408,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
         .Immerse => {
             s.immersed = !s.immersed
             s.stirred_ns = s.now_ns
+            s.covered = false
             if s.immersed { s.screen = .Overview; s.show_closed = false; s.drawer = false; s.placing = false; rewind(mut s); reorder(mut s) }
         }
         .Stir => s.stirred_ns = s.now_ns
