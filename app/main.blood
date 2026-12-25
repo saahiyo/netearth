@@ -321,7 +321,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
         .ToggleClosed => { s.show_closed = !s.show_closed; s.top = 0.0; reorder(mut s) }
         .TogglePause => s.paused = !s.paused
         .Tab { tab } => s.tab = tab
-        .Focus { name } => { s.query = if s.query == name { "" } else { name.clone() }; s.top = 0.0; reorder(mut s) }
+        .Focus { name } => { s.query = if s.query == exactly(name) { "" } else { exactly(name) }; s.top = 0.0; reorder(mut s) }
         .Scroll { by } => {
             s.top = s.top + by
             if s.top < 0.0 { s.top = 0.0 }

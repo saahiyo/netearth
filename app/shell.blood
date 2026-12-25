@@ -227,7 +227,7 @@ fn ranked(s: app.State, groups: Vec<app.Group>, mut v: ui.View<app.Msg>) {
         v.col("rows", ui.Box { pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             for i in 0..n {
                 let g = groups[i]
-                let on = s.query == g.name
+                let on = s.query == exactly(g.name)
                 v.row_ix(i, ui.Box { h: .Fixed { pt: LIST_H }, align: .Center, justify: .SpaceBetween }) { mut v =>
                     cell(mut v, "n", g.name, 216.0, if on || i == 0 && s.query.is_empty() { INK } else { MUTED })
                     right(mut v, "c", "${g.count}", 56.0, if on { GLOW } else { MUTED })
