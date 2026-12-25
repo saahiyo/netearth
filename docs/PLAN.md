@@ -47,7 +47,7 @@ Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Cl
 - Collector thread with a bounded channel: works. The collector uses about 1% of one core at 1 Hz on the dev VM.
 - `ui` quads are expensive per pixel on software Vulkan: at 1440x900 a frame with a full-window fill and a panel took about 0.5 s of CPU, and close to none without them. Large fills should use `View.tris`; not measured on a real GPU.
 - Per-connection TCP bytes work without privileges through `NETLINK_SOCK_DIAG` (`tcpdiag`), and matched `ss` exactly on a live socket. UDP has no such counters, so UDP rows show no rate.
-- The MMDB reader (`geo`) agreed with Python `maxminddb` on 5,475 random and well-known addresses (2,472 IPv6), city and ASN. The databases are memory-mapped with `std.os.mmap_ro`.
+- The MMDB reader (`geo`) agreed with Python `maxminddb` on 4,500 addresses (1,500 IPv6; random plus known networks), city and ASN, with no mismatches. The databases are memory-mapped with `std.os.mmap_ro`.
 - `std.os.args()` does not include the program name.
 - `blood test` does not type-check code no test reaches; run `blood check` as well.
 - Map checked in a live window with real traffic and real mouse input: drag, zoom, arcs, flat map, heatmap, and setting a home location that persists. Marker selection is written but not yet checked.
