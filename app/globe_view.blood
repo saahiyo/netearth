@@ -4,6 +4,11 @@ namespace app
 pub const VIOLET: u32 = 0xA78BFA
 pub const BLUE: u32 = 0x60A5FA
 
+/// Edges shared with a neighbouring triangle. Direct3D softens every other edge, which would show
+/// as seams.
+const SPOKES: u32 = 40
+const SHARP: u32 = 56
+
 /// A line as a ribbon whose edges fade out: the renderer does not antialias triangles.
 fn ribbon(x0: f32, y0: f32, x1: f32, y1: f32, w: f32, a: ui.Color, b: ui.Color, mut out: Vec<ui.engine.TriInst>) {
     let dx = x1 - x0
@@ -14,8 +19,8 @@ fn ribbon(x0: f32, y0: f32, x1: f32, y1: f32, w: f32, a: ui.Color, b: ui.Color, 
     let oy = dx / n * w
     let c = ui.Color.clear()
     for k in [1.0f32, -1.0f32] {
-        out.push(ui.engine.tri_inst(x0, y0, x1, y1, x1 + ox * k, y1 + oy * k, a, b, c, 1.0, ui.engine.NO_CLIP, 0u32))
-        out.push(ui.engine.tri_inst(x0, y0, x1 + ox * k, y1 + oy * k, x0 + ox * k, y0 + oy * k, a, c, c, 1.0, ui.engine.NO_CLIP, 0u32))
+        out.push(ui.engine.tri_inst(x0, y0, x1, y1, x1 + ox * k, y1 + oy * k, a, b, c, 1.0, ui.engine.NO_CLIP, SHARP))
+        out.push(ui.engine.tri_inst(x0, y0, x1 + ox * k, y1 + oy * k, x0 + ox * k, y0 + oy * k, a, c, c, 1.0, ui.engine.NO_CLIP, SHARP))
     }
 }
 
@@ -28,7 +33,7 @@ fn disc(x: f32, y: f32, r: f32, sides: u64, mid: ui.Color, rim: ui.Color, mut ou
         let t = step * i.to_f32()
         let qx = x + r * std.f32.cos(t)
         let qy = y + r * std.f32.sin(t)
-        out.push(ui.engine.tri_inst(x, y, px, py, qx, qy, mid, rim, rim, 1.0, ui.engine.NO_CLIP, 0u32))
+        out.push(ui.engine.tri_inst(x, y, px, py, qx, qy, mid, rim, rim, 1.0, ui.engine.NO_CLIP, SPOKES))
         px = qx
         py = qy
     }
@@ -172,7 +177,7 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
     let out: Vec<ui.engine.TriInst> = []
     let l = lens(s, w, h)
     // Fewer land dots while frames are slow.
-    ground(s.world, l, if s.animating() && s.frame_ns > 40_000_000 { 3 } else { 1 }, mut out)
+    ground(s.world, l, if s.animating() && s.frame_ns > 60_000_000 { 3 } else { 1 }, mut out)
 
     if s.settings.heat {
         for m in marks {
@@ -185,14 +190,16 @@ pub fn map_tris(s: app.State, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.eng
     if s.home() is .Some(o) {
         let from = globe.on_sphere(o.lon, o.lat)
         if !s.settings.heat {
+            // Coarser arcs when there are hundreds, so the map stays within what Direct3D draws.
+            let steps: u64 = if marks.len() <= 200 { 40 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
             for m in marks {
                 let arcs: Vec<globe.Seg> = []
                 if l.flat {
                     let (ax, ay) = l.cam.flat(l.scale, o.lon, o.lat)
                     let (bx, by) = l.cam.flat(l.scale, m.lon, m.lat)
-                    globe.flat_arc(ax, ay, bx, by, 40, mut arcs)
+                    globe.flat_arc(ax, ay, bx, by, steps, mut arcs)
                 } else {
-                    globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), 40, mut arcs)
+                    globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, mut arcs)
                 }
                 let hue = if m.fresh { AMBER } else { TEAL }
                 let grown = s.growth(m)
@@ -231,12 +238,12 @@ fn State.growth(s: app.State, m: app.Marker) -> f32 {
     if t >= 1.0 { 1.0 } else { 1.0 - (1.0 - t) * (1.0 - t) }
 }
 
-/// Strength of a new place's pulse: one fading ring a second.
+/// Strength of a new place's pulse, one fading ring.
 fn State.pulse(s: app.State, m: app.Marker) -> f32 {
     if s.settings.reduce_motion || !m.fresh { return 0.0 }
     let .Some(born) = s.births.lookup(place_key(m.lon, m.lat)) else { return 0.0 }
     let age = s.now_ns - born
-    if age >= PULSE_NS { 0.0 } else { 1.0 - (age % 1_000_000_000).to_f32() / 1.0e9 }
+    if age >= PULSE_NS { 0.0 } else { 1.0 - age.to_f32() / PULSE_NS.to_f32() }
 }
 
 fn dot_at(x: f32, y: f32, r: f32, hue: u32, mut out: Vec<ui.engine.TriInst>) {

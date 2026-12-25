@@ -41,7 +41,7 @@
 #define SWAPCHAIN_MAX_LATENCY 1u
 #define FRAME_LATENCY_WAIT_MS 100u
 #define MAX_QUADS          4096u
-#define MAX_TRIS           4096u
+#define MAX_TRIS           131072u // NetEarth: upstream has 4096, too few for a globe
 #define MAX_GLYPHS         32768u
 #define MAX_CLIPS          16384u
 _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLIP_CAP");

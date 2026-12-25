@@ -9,12 +9,6 @@ pub struct Located {
 
 pub const CACHE_MAX: u64 = 20000
 
-pub fn data_dir() -> str needs { std.sys.Env } {
-    let base = std.sys.Env.var("XDG_DATA_HOME") ?? ""
-    if !base.is_empty() { return "${base}/netearth" }
-    "${std.sys.Env.var("HOME") ?? "."}/.local/share/netearth"
-}
-
 /// Fills `cache` for every public remote address in `conns`. Unknown addresses are cached too.
 pub fn locate(conns: [core.Conn], city: [u8], city_db: Option<geo.Db>, asn: [u8], asn_db: Option<geo.Db>, mut cache: Map<core.Ip, app.Located>) {
     if cache.len() > CACHE_MAX { cache = Map.new() }
@@ -30,5 +24,5 @@ pub fn locate(conns: [core.Conn], city: [u8], city_db: Option<geo.Db>, asn: [u8]
 
 /// Maps `name` in `dir` read-only, or an empty map when it is missing.
 pub fn map_db(dir: str, name: str) -> std.ReadMap needs { std.os.Libc } {
-    try { std.os.mmap_ro("${dir}/${name}")? } catch { _ => std.ReadMap.empty() }
+    try { std.os.mmap_ro(join(dir, name))? } catch { _ => std.ReadMap.empty() }
 }

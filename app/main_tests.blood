@@ -1,0 +1,37 @@
+namespace app
+
+fn snap_with(move rates: Vec<core.IfaceRate>, per_conn: bool) -> app.Snapshot {
+    app.Snapshot { rows: [], live: 0, has_city: false, has_asn: false, rates, per_conn, at_ns: 0, took_ns: 0, malformed: 0, unreadable: [] }
+}
+
+fn iface(name: str, down_bps: u64) -> core.IfaceRate { core.IfaceRate { name: name.clone(), up_bps: 0, down_bps } }
+
+test "the traffic source steps through interfaces, and survives one disappearing" {
+    let s = State { world: globe.World.load(), source: .Some("b") }
+    s.snap = .Some(snap_with(move [iface("a", 1), iface("b", 2)], true))
+    assert next_source(s) is .None
+    s.snap = .Some(snap_with(move [iface("a", 1), iface("b", 2)], false))
+    assert next_source(s) == .Some("a")
+    s.snap = .Some(snap_with(move [], false))
+    assert next_source(s) is .None
+    assert busiest([]) is .None
+    assert busiest([iface("a", 1), iface("b", 2)]) == .Some("b")
+}
+
+test "the busiest map fits the 131072 triangles Direct3D draws" {
+    let s = State { world: globe.World.load() }
+    let marks: Vec<app.Marker> = []
+    for i in 0..600u64 { marks.push(Marker { lon: (i % 60).to_f64() * 6.0 - 180.0, lat: (i / 60).to_f64() * 14.0 - 63.0, count: 3, fresh: false }) }
+    s.settings.home = .Some(core.Spot { lon: 0.0, lat: 0.0 })
+    for flat in [false, true] {
+        s.settings.flat = flat
+        let n = map_tris(s, marks, 1400.0, 800.0).len()
+        assert n < 131072 && n > 4096
+    }
+}
+
+test "the adapter carrying the most traffic is listed first" {
+    let v = [core.Iface { name: "idle", rx: 0, tx: 0 }, core.Iface { name: "wifi", rx: 9, tx: 1 }, core.Iface { name: "vpn", rx: 2, tx: 2 }].to_vec()
+    busiest_first(mut v)
+    assert v[0].name == "wifi" && v[1].name == "vpn" && v[2].name == "idle"
+}

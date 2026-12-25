@@ -25,7 +25,7 @@ test "sorting is ordered, stable and filtered" {
 test "groups total and rank, skipping unknowns" {
     let rows = [sample_row(0, "b", "", .Some(5)), sample_row(1, "a", "", .Some(9)), sample_row(2, "a", "", .None), sample_row(3, "", "", .None)]
     let g = group(rows, { r => r.process.clone() })
-    assert g.len() == 2 && g[0].name == "a" && g[0].count == 2 && g[0].down_bps == 9
+    assert g.len() == 2 && g[0].name == "a" && g[0].count == 2 && g[0].down_bps == .Some(9) && g[0].up_bps is .None
 }
 
 test "exports quote text, keep unknowns empty and defuse formulas" {

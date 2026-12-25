@@ -3,7 +3,7 @@ namespace tcpdiag
 test "a live dump returns counters" {
     provide { std.os.Libc } {
         let r = query()
-        assert r is .Some(_)
+        assert (r is .Some(_)) == (std.os.target() == .Linux)
     }
 }
 

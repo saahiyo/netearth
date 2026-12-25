@@ -1,0 +1,60 @@
+/// The only place that chooses between operating systems.
+namespace app
+
+pub struct Reading {
+    pub sample: core.Sample
+    /// False when the system refused per-connection counters.
+    pub per_conn: bool
+}
+
+/// By lifetime bytes, so the adapter in use leads and the order stays put.
+pub fn busiest_first(mut v: Vec<core.Iface>) {
+    for i in 1..v.len() {
+        let j = i
+        while j > 0 && v[j].rx + v[j].tx > v[j - 1].rx + v[j - 1].tx { v.swap(j, j - 1); j -= 1 }
+    }
+}
+
+pub fn read_system() -> app.Reading needs { std.sys.Fs, std.os.Libc, winnet.WinNet } {
+    if std.os.target() == .Windows {
+        let r = winnet.collect()
+        let sample = r.sample
+        busiest_first(mut sample.ifaces)
+        return app.Reading { per_conn: r.per_conn, sample }
+    }
+    let s = core.collect_linux()
+    let counters = tcpdiag.query()
+    let per_conn = counters is .Some(_)
+    for c in counters ?? [] { s.traffic.insert(c.inode, core.Traffic { sent: c.sent, received: c.received }) }
+    busiest_first(mut s.ifaces)
+    app.Reading { sample: s, per_conn }
+}
+
+pub fn zone_home() -> Option<core.Spot> needs { std.sys.Fs, winnet.WinNet } {
+    if std.os.target() == .Windows { winnet.home_from_zone() } else { core.home_from_zone() }
+}
+
+/// `%LOCALAPPDATA%\NetEarth` or `$XDG_DATA_HOME/netearth`.
+pub fn data_dir() -> str needs { std.sys.Env } {
+    if std.os.target() == .Windows { return "${std.sys.Env.var("LOCALAPPDATA") ?? "."}\\NetEarth" }
+    let base = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    if !base.is_empty() { return "${base}/netearth" }
+    "${std.sys.Env.var("HOME") ?? "."}/.local/share/netearth"
+}
+
+/// `%APPDATA%\NetEarth` or `$XDG_CONFIG_HOME/netearth`.
+pub fn config_dir() -> str needs { std.sys.Env } {
+    if std.os.target() == .Windows { return "${std.sys.Env.var("APPDATA") ?? "."}\\NetEarth" }
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if !base.is_empty() { return "${base}/netearth" }
+    "${std.sys.Env.var("HOME") ?? "."}/.config/netearth"
+}
+
+pub fn join(dir: str, name: str) -> str {
+    if std.os.target() == .Windows { "${dir}\\${name}" } else { "${dir}/${name}" }
+}
+
+pub fn speeds_refused() -> str {
+    if std.os.target() == .Windows { "Per-connection speeds need NetEarth to run as administrator." }
+    else { "The system refused per-connection speeds." }
+}
