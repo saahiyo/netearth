@@ -526,6 +526,8 @@ struct BandBox {
 struct LayerBand {
     band: u32 = 0u32
     count: u32 = 0u32
+    /// NetEarth: no box recorded in this band outranks this.
+    top: u8 = 0u8
     boxes: [BandBox; 16] = [BandBox {}; 16]
 }
 
@@ -578,8 +580,15 @@ fn LayerBand.place(mut lb: LayerBand, rank: u8, x0: f32, y0: f32, x1: f32, y1: f
     if !(x1 > x0 && y1 > y0) || lb.band >= ui.engine.MAX_DRAW_BAND { return lb.band }
     let n = lb.count.to_u64()
     let clash = false
+    // NetEarth: a box inside a recorded one of its rank or higher adds nothing, which spares a
+    // mesh of thousands of triangles the merge below.
+    let held = false
     for k in 0u64..n {
         let b = lb.boxes[k]
+        if b.max_rank >= rank && x0 >= b.x0 && x1 <= b.x1 && y0 >= b.y0 && y1 <= b.y1 {
+            if rank >= lb.top { return lb.band }
+            held = true
+        }
         if b.max_rank > rank && x0 < b.x1 && x1 > b.x0 && y0 < b.y1 && y1 > b.y0 {
             clash = true
             break
@@ -588,9 +597,13 @@ fn LayerBand.place(mut lb: LayerBand, rank: u8, x0: f32, y0: f32, x1: f32, y1: f
     if clash {
         lb.band += 1u32
         lb.count = 0u32
+        lb.top = 0u8
         if lb.band >= ui.engine.MAX_DRAW_BAND { return lb.band }
+    } else if held {
+        return lb.band
     }
     if rank > 0u8 {
+        if rank > lb.top { lb.top = rank }
         let cur = lb.count.to_u64()
         if cur < BAND_BOX_CAP {
             lb.boxes[cur] = BandBox { x0, y0, x1, y1, max_rank: rank }

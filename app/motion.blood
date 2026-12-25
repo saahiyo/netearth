@@ -1,0 +1,99 @@
+/// Camera movement: easing toward a zoom, coasting after a drag, and flights to a place. Pure, and
+/// driven by elapsed time, so it looks the same at any frame rate.
+namespace app
+
+/// A camera move in progress. It starts on its first frame.
+@derive(Copy)
+pub struct Flight { from: globe.Camera, to: globe.Camera, gone_s: f64 = 0.0 }
+
+/// The point a zoom keeps still, from the map's centre. `size` is the unzoomed globe's radius, or
+/// the window's width on the flat map.
+@derive(Copy, Eq)
+pub struct Anchor { pub x: f32, pub y: f32, pub size: f64 }
+
+@derive(Copy)
+pub struct Glide {
+    pub flight: Option<app.Flight> = .None
+    /// The zoom being eased toward.
+    pub zoom: Option<f64> = .None
+    pub anchor: Option<app.Anchor> = .None
+    /// Degrees a second, east and north.
+    pub east: f64 = 0.0
+    pub north: f64 = 0.0
+}
+
+const FLIGHT_S: f64 = 0.85
+/// How quickly a zoom closes on its target, and how quickly a thrown globe slows, per second.
+const ZOOM_RATE: f64 = 13.0
+const DRAG_RATE: f64 = 3.4
+const SLOWEST: f64 = 0.6
+const FASTEST: f64 = 260.0
+
+pub fn Glide.moving(g: app.Glide) -> bool {
+    g.flight is .Some(_) || g.zoom is .Some(_) || g.east != 0.0 || g.north != 0.0
+}
+
+fn held(v: f64, most: f64) -> f64 { if v > most { most } else if v < 0.0 - most { 0.0 - most } else { v } }
+
+fn short_way(d: f64) -> f64 { if d > 180.0 { d - 360.0 } else if d < -180.0 { d + 360.0 } else { d } }
+
+/// Follows a drag, so letting go carries its speed on.
+pub fn Glide.dragged(mut g: app.Glide, was: globe.Camera, now: globe.Camera, dt: f64) {
+    if dt <= 0.0 { return }
+    let k = 1.0 - std.f64.exp(0.0 - dt / 0.04)
+    g.east += (held(short_way(now.lon - was.lon) / dt, FASTEST) - g.east) * k
+    g.north += (held((now.lat - was.lat) / dt, FASTEST) - g.north) * k
+}
+
+pub fn Glide.stop(mut g: app.Glide) {
+    g.flight = .None
+    g.east = 0.0
+    g.north = 0.0
+}
+
+/// Ends all movement at once, where a flight or zoom was heading.
+pub fn Glide.finish(mut g: app.Glide, cam: globe.Camera, flat: bool) -> globe.Camera {
+    g.east = 0.0
+    g.north = 0.0
+    g.step(cam, 10.0, flat)
+}
+
+/// The camera `dt` seconds later.
+pub fn Glide.step(mut g: app.Glide, cam: globe.Camera, dt: f64, flat: bool) -> globe.Camera {
+    let c = cam
+    if g.flight is .Some(f) {
+        let gone = f.gone_s + dt
+        c = f.from.toward(f.to, gone / FLIGHT_S)
+        g.flight = if gone >= FLIGHT_S { .None } else { .Some(app.Flight { from: f.from, to: f.to, gone_s: gone }) }
+    }
+    if g.east != 0.0 || g.north != 0.0 {
+        c = c.moved(g.east * dt, g.north * dt)
+        let slow = std.f64.exp(0.0 - DRAG_RATE * dt)
+        g.east *= slow
+        g.north *= slow
+        if std.f64.abs(g.east) + std.f64.abs(g.north) < SLOWEST { g.east = 0.0; g.north = 0.0 }
+    }
+    if g.zoom is .Some(to) {
+        let next = c.zoom + (to - c.zoom) * (1.0 - std.f64.exp(0.0 - ZOOM_RATE * dt))
+        if std.f64.abs(next / to - 1.0) < 0.0015 { next = to; g.zoom = .None }
+        c = match g.anchor { .Some(a) => zoomed_about(c, next, a, flat), .None => c.zoomed(next / c.zoom) }
+    }
+    c
+}
+
+fn under(c: globe.Camera, a: app.Anchor, flat: bool) -> Option<(f64, f64)> {
+    if flat { c.flat_pick(c.flat_scale(a.size), a.x, a.y) } else { c.pick(a.size, a.x, a.y) }
+}
+
+/// Zooms while the place under the anchor stays there, as far as the poles allow.
+pub fn zoomed_about(c: globe.Camera, zoom: f64, a: app.Anchor, flat: bool) -> globe.Camera {
+    let next = c.zoomed(zoom / c.zoom)
+    let .Some(was) = under(c, a, flat) else { return next }
+    // Near a pole or the globe's edge a small zoom would swing the view far round.
+    let most = if flat { 360.0 } else { 30.0 * std.f64.abs(next.zoom / c.zoom - 1.0) }
+    for _ in 0..3u64 {
+        let .Some(now) = under(next, a, flat) else { return next }
+        next = next.moved(held(short_way(was.0 - now.0), most), held(was.1 - now.1, most))
+    }
+    next
+}
