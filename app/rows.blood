@@ -55,7 +55,7 @@ pub enum SortBy { Process, Remote, Country, State, Down, Up, Age }
 /// Every word of `query` must appear in some field, ignoring case. A name in double quotes must be
 /// the whole process, country or network name.
 pub fn Row.matches(r: app.Row, query: str) -> bool {
-    for name in [r.process, r.country, r.org] { if query == exactly(name) { return true } }
+    if query == exactly(r.process) || query == exactly(r.country) || query == exactly(r.org) { return true }
     if query.len() > 2 && query.starts_with("\"") && query.ends_with("\"") { return false }
     let hay = std.text.lower("${r.process} ${r.pid ?? 0} ${r.proto} ${r.remote} ${r.local} ${r.state} ${r.city} ${r.country} ${r.org}")
     for word in std.text.lower(query).split(" ") {
