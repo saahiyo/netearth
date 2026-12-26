@@ -63,7 +63,9 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
         let heat = ease(s, mut v, "heat", if s.settings.heat { 1.0 } else { 0.0 }, ui.motion.REFLOW)
         let calm = ease(s, mut v, "calm", if s.immersed { 1.0 } else { 0.0 }, ui.motion.REFLOW)
         if paged < 1.0 {
-            overview(s, Look { flat: flat > 0.5, heat, lift: 90.0 * open, swell: 1.0 + 0.10 * paged.to_f64() + 0.025 * calm.to_f64() }, open, if calm > paged { calm } else { paged }, w, h, mut v)
+            let is_flat = flat > 0.5
+            let swell = if is_flat { 1.0f64 } else { 1.0 + 0.10 * paged.to_f64() + 0.025 * calm.to_f64() }
+            overview(s, Look { flat: is_flat, heat, lift: 90.0 * open, swell }, open, if calm > paged { calm } else { paged }, w, h, mut v)
         }
         // The globe and the flat map swap behind a brief dip to the background.
         let veil = if s.screen is .Overview && paged == 0.0 { 1.0 - std.f32.abs(flat * 2.0 - 1.0) } else { paged }
