@@ -1,5 +1,28 @@
 namespace app
 
+test "immersive focus centers a marker and clears on exit" {
+    let s = State { world: globe.World.load(), settings: Settings { reduce_motion: true } }
+    let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
+    defer std.sync.Channel.release(move ch)
+    update(mut s, .Immerse, ch)
+    update(mut s, .Pick { spot: .None, hit: .Some(Spotted { lon: 25.0, lat: 15.0, merged: 0 }) }, ch)
+    assert s.immersed && s.selected is .Some(_) && s.row is .None
+    assert s.cam.lon == 25.0 && s.cam.lat == 15.0 && !s.glide.moving()
+    update(mut s, .Immerse, ch)
+    assert !s.immersed && s.selected is .None
+}
+
+test "a destination flight uses elapsed time when frames are slow" {
+    let s = State { world: globe.World.load(), now_ns: 3_000_000_000 }
+    aim(mut s, 25.0, 15.0)
+    s.now_ns += 200_000_000
+    step(mut s)
+    assert s.cam.lon > 0.0 && s.cam.lon < 25.0 && s.glide.moving()
+    s.now_ns += 700_000_000
+    step(mut s)
+    assert s.cam.lon == 25.0 && s.cam.lat == 15.0 && !s.glide.moving()
+}
+
 fn snap_with(move rates: Vec<core.IfaceRate>, per_conn: bool) -> app.Snapshot {
     app.Snapshot { rows: [], live: 0, has_city: false, has_asn: false, rates, per_conn, at_ns: 0, took_ns: 0, malformed: 0, unreadable: [] }
 }

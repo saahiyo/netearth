@@ -146,13 +146,14 @@ fn aim(mut s: app.State, lon: f64, lat: f64) {
 
 fn fly(mut s: app.State, to: globe.Camera) {
     s.glide = app.Glide {}
+    s.stepped_ns = s.now_ns
     if s.settings.reduce_motion { s.cam = to } else { s.glide.flight = .Some(app.Flight { from: s.cam, to }) }
 }
 
-/// Moves everything that glides on to now. A pause between frames counts as one slow frame.
+/// Flights use elapsed time even on a slow renderer. Cap larger drag steps so they don't jump.
 fn step(mut s: app.State) {
     let dt = (s.now_ns - s.stepped_ns).to_f64() / 1_000_000_000.0
-    if dt > 0.034 { dt = 0.016 }
+    if dt > 0.034 && s.glide.flight is .None { dt = 0.016 }
     s.stepped_ns = s.now_ns
     if s.grab is .None && s.glide.moving() { s.cam = s.glide.step(s.cam, dt, s.settings.flat) }
     if s.top != s.goal {
@@ -325,7 +326,7 @@ fn watch(mut s: app.State, mut r: ui.app.Runner<ui.app.Main, app.Msg>) needs { u
             s.full = i.w >= f[2] - 1.0 && i.h >= f[3] - 1.0
             // Leaving full screen with F11 brings the menu back too.
             if s.immersed && s.full { s.covered = true }
-            if s.immersed && s.covered && !s.full { s.immersed = false }
+            if s.immersed && s.covered && !s.full { s.immersed = false; s.selected = .None }
         }
     }
 }
@@ -366,7 +367,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
             s.moved = false
             // Holding still before letting go leaves the globe where it is.
             if s.settings.reduce_motion || s.now_ns - s.turned_ns > 60_000_000 { s.glide.stop() }
-            if was_drag || s.immersed { return }
+            if was_drag { return }
             if s.placing {
                 if spot is .Some(p) {
                     s.settings.home = .Some(core.Spot { lon: p.0, lat: p.1 })
@@ -414,7 +415,8 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
             s.immersed = !s.immersed
             s.stirred_ns = s.now_ns
             s.covered = false
-            if s.immersed { s.screen = .Overview; s.show_closed = false; s.drawer = false; s.placing = false; s.selected = .None; s.row = .None; rewind(mut s); reorder(mut s) }
+            s.selected = .None
+            if s.immersed { s.screen = .Overview; s.show_closed = false; s.drawer = false; s.placing = false; s.row = .None; rewind(mut s); reorder(mut s) }
         }
         .Stir => s.stirred_ns = s.now_ns
         .TogglePerf => { s.settings.perf = !s.settings.perf; s.dirty = true }

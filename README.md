@@ -7,10 +7,13 @@
 - Live TCP and UDP connections with process, addresses, state, age and speed
 - A full-window globe or flat map with a line to each place, clustered markers and a heatmap
 - Click applications in the list to show only their lines, each in its own colour
-- Full screen with just the globe: press F or *Full screen*, and Esc to come back
+- Click a destination to focus its lines and open its details
+- Press F or *Full screen* for the globe alone; click a destination to fly to it, or press Esc to return
 - Search, sorting, history, traffic by application, country and network, CSV and JSON export
 
 NetEarth reads connections and looks up locations on your computer. The app itself sends nothing over the network.
+
+Stars shift with the camera as you drag or zoom. *Settings > Reduce motion* keeps the stars fixed and makes camera moves and detail panels snap into place.
 
 ## Install
 

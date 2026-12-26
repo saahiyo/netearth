@@ -63,14 +63,14 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
         let heat = ease(s, mut v, "heat", if s.settings.heat { 1.0 } else { 0.0 }, ui.motion.REFLOW)
         let calm = ease(s, mut v, "calm", if s.immersed { 1.0 } else { 0.0 }, ui.motion.REFLOW)
         if paged < 1.0 {
-            overview(s, Look { flat: flat > 0.5, heat, lift: 90.0 * open, swell: 1.0 + 0.10 * paged.to_f64() }, open, if calm > paged { calm } else { paged }, w, h, mut v)
+            overview(s, Look { flat: flat > 0.5, heat, lift: 90.0 * open, swell: 1.0 + 0.10 * paged.to_f64() + 0.025 * calm.to_f64() }, open, if calm > paged { calm } else { paged }, w, h, mut v)
         }
         // The globe and the flat map swap behind a brief dip to the background.
         let veil = if s.screen is .Overview && paged == 0.0 { 1.0 - std.f32.abs(flat * 2.0 - 1.0) } else { paged }
         if veil > 0.0 && veil < 1.0 || paged > 0.0 {
             v.col("veil", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(BG, veil)), transition: .Snap }) }) { mut v =>
                 let sky: Vec<ui.engine.TriInst> = []
-                stars(w, h, mut sky)
+                stars(s, w, h, mut sky)
                 v.tris(sky)
             }
         }
@@ -80,10 +80,11 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
             top_bar(s, w, -60.0 * calm, mut v)
         }
         if s.immersed { immersed(s, w, h, mut v) }
-        if s.settings.perf { readout(s, w, mut v) }
+        if s.settings.perf && !s.immersed { readout(s, w, mut v) }
         // Typing in the search field comes first, so these letters still work there.
         v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods {}, .Immerse)
         if s.immersed { v.key(ui.KeyIn.Escape, ui.Mods {}, .Immerse) }
+        else if s.selected is .Some(_) || s.row is .Some(_) { v.key(ui.KeyIn.Escape, ui.Mods {}, .Deselect) }
     }
 }
 
@@ -115,7 +116,7 @@ fn overview(s: app.State, look: Look, open: f32, paged: f32, w: f32, h: f32, mut
         controls(s, w, h + 80.0 * away, mut v)
     }
     if open > 0.0 { drawer(s, w, h + (DRAWER_H + EDGE + 10.0) * (if paged > 1.0 - open { paged } else { 1.0 - open }), mut v) }
-    if !(s.screen is .Overview) { return }
+    if !(s.screen is .Overview) || s.immersed { return }
     selection(s, look, w, h, mut v)
     notice(s, w, mut v)
 }
@@ -424,12 +425,27 @@ fn table_bar(s: app.State, mut v: ui.View<app.Msg>) {
     }
 }
 
+fn detail_style(s: app.State, mut v: ui.View<app.Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(0x14171D))
+        gradient: .Some(ui.Gradient { from: rgb(0x1B2330), to: rgb(0x13151B), vertical: true })
+        border: .Some(rgb(0x345E88)), border_w: 1.0, radius: 18.0
+        shadow_blur: 20.0, shadow_dy: 8.0, shadow_alpha: 0.48, clip_children: true
+        fade_enter: !s.settings.reduce_motion, enter_dy: if s.settings.reduce_motion { 0.0 } else { 10.0 }
+        transition: if s.settings.reduce_motion { .Snap } else { .Curve(ui.motion.GLIDE.enter) }
+    })
+}
+
+fn panel_edge(value: f32, low: f32, high: f32) -> f32 {
+    if value < low || high < low { low } else if value > high { high } else { value }
+}
+
 /// The card for the selected connection or place.
 fn selection(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let .Some(snap) = s.snap else { return }
     if s.row is .Some(id) {
-        v.col("chosen", entering(s, mut v, spot(w - 300.0 - EDGE, 68.0))) { mut v =>
-            let st = v.style(arriving(s, ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 16.0, clip_children: true }, 14.0))
+        v.col("chosen-row", spot(panel_edge(w - 300.0 - EDGE, EDGE, w), 68.0)) { mut v =>
+            let st = detail_style(s, mut v)
             v.col("card-${id}", ui.Box { w: .Fixed { pt: 300.0 }, gap: 9.0, pad: ui.Insets.all(18.0), style: st }) { mut v =>
                 for r in snap.rows { if r.id == id { connection(r, mut v); return } }
                 say(mut v, "gone", "This connection is no longer in the history.", 12.0, MUTED)
@@ -442,12 +458,14 @@ fn selection(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) 
     let .Some(p) = s.selected else { return }
     let card_w: f32 = 244.0
     // Beside its marker, or under the search bar while that is out of sight.
-    let (x, y) = match lens(s, look, w, h).at(p.lon, p.lat) {
-        .Some(q) => (if q.0 + 24.0 + card_w + EDGE > w { q.0 - 24.0 - card_w } else { q.0 + 24.0 }, if q.1 < 160.0 { 76.0f32 } else { q.1 - 84.0 })
+    let (left, top) = match lens(s, look, w, h).at(p.lon, p.lat) {
+        .Some(q) => (if q.0 + 24.0 + card_w + EDGE > w { q.0 - 24.0 - card_w } else { q.0 + 24.0 }, q.1 - 68.0)
         .None => (w - card_w - EDGE, 76.0f32)
     }
-    v.col("chosen", entering(s, mut v, spot(x, y))) { mut v =>
-        let st = v.style(arriving(s, ui.Style { bg: .Some(ui.Color.from_rgb(PANEL, 1.0)), border: .Some(ui.Color.from_rgb(ACCENT, 0.75)), border_w: 1.0, radius: 16.0, clip_children: true }, 14.0))
+    let x = panel_edge(left, EDGE, w - card_w - EDGE)
+    let y = panel_edge(top, 76.0, h - 274.0)
+    v.col("chosen-place", spot(x, y)) { mut v =>
+        let st = detail_style(s, mut v)
         let (kx, ky) = place_key(p.lon, p.lat)
         v.col("card-${kx}-${ky}", ui.Box { w: .Fixed { pt: card_w }, gap: 6.0, pad: ui.Insets.all(16.0), style: st }) { mut v => place(s, snap, p, card_w - 32.0, mut v) }
         v.on_click(.Hold)
