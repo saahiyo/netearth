@@ -23,6 +23,14 @@ test "a destination flight uses elapsed time when frames are slow" {
     assert s.cam.lon == 25.0 && s.cam.lat == 15.0 && !s.glide.moving()
 }
 
+test "a destination excluded by a filter does not dim visible routes" {
+    let s = State { world: globe.World.load(), selected: .Some(Spotted { lon: 25.0, lat: 15.0, merged: 0 }) }
+    let visible: Vec<app.Marker> = [Marker { lon: -70.0, lat: 40.0, count: 1, fresh: false }]
+    assert s.chosen_visible(visible) is .None
+    visible.push(Marker { lon: 25.0, lat: 15.0, count: 1, fresh: false })
+    assert s.chosen_visible(visible) == .Some(place_key(25.0, 15.0))
+}
+
 fn snap_with(move rates: Vec<core.IfaceRate>, per_conn: bool) -> app.Snapshot {
     app.Snapshot { rows: [], live: 0, has_city: false, has_asn: false, rates, per_conn, at_ns: 0, took_ns: 0, malformed: 0, unreadable: [] }
 }

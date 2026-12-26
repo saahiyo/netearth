@@ -301,7 +301,7 @@ fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Ve
         }
     }
 
-    let chosen = s.chosen()
+    let chosen = s.chosen_visible(marks)
     if s.home() is .Some(o) {
         let from = globe.on_sphere(o.lon, o.lat)
         let drawn = 1.0 - look.heat
@@ -371,6 +371,12 @@ fn State.chosen(s: app.State) -> Option<(i64, i64)> {
     let .Some(id) = s.row else { return .None }
     let .Some(snap) = s.snap else { return .None }
     for r in snap.rows { if r.id == id { let .Some(p) = r.place else { return .None }; return .Some(place_key(p.0, p.1)) } }
+    .None
+}
+
+fn State.chosen_visible(s: app.State, marks: [app.Marker]) -> Option<(i64, i64)> {
+    let .Some(key) = s.chosen() else { return .None }
+    for m in marks { if place_key(m.lon, m.lat) == key { return .Some(key) } }
     .None
 }
 
