@@ -62,7 +62,16 @@ The installers use last month's location files when this month's are not out yet
 | Windows Server 2025 x86_64, software Direct3D | Tested on every change |
 | macOS | No collector yet |
 
-On that Windows 11 laptop, v0.2.0 with about 65 live connections, in a maximized window: dragging the globe showed 47 to 58 new frames per second over three tries, and used about half a CPU core. The test could not look more often than that, so the real rate may be higher. Left alone, the app used about 6% of a core and 130 MB of memory.
+On that Windows 11 laptop on battery (1920×1080, 125% scaling, performance logging enabled), five launches took 0.75–1.33 s to show the first frame and 2.75–3.33 s to show connections. The maximized window showed 61 connections when three apps were selected.
+
+| Activity | Median app FPS per run | Mean CPU (% of one core) | Peak working set |
+| --- | ---: | ---: | ---: |
+| No input, 15 s | — | 46% | 130 MiB |
+| Globe drag, three 8 s runs | 45 / 65 / 64 | 32% / 77% / 71% | 131 MiB |
+| Wheel zoom, 8 s | 50 | 45% | 131 MiB |
+| Immersive drag, 8 s | 61 | 73% | 133 MiB |
+
+FPS uses one-second samples with movement, not display refreshes. The app continued redrawing without input. An earlier v0.2.0 run used about 6% of one core without input, but the workloads and measurement methods differed. These results do not establish a steady 60 FPS or explain the CPU difference.
 
 On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core and 200 MB of memory over 20 seconds with nobody touching it. Most of that is drawing in software.
 
