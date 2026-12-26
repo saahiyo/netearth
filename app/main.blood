@@ -26,6 +26,14 @@ pub enum Msg {
     ToggleClosed
     TogglePause
     Tab { tab: app.Tab }
+    /// Shows an application in its own colour, or stops.
+    PickApp { name: str }
+    ClearApps
+    /// Fills the screen with the globe alone, or goes back.
+    Immerse
+    /// The pointer moved while immersed.
+    Stir
+    TogglePerf
     /// Filters by a name from a list, or clears that filter.
     Focus { name: str }
     /// Scrolls the open list, which goes no further than `most` lines.
@@ -74,6 +82,19 @@ pub struct State {
     pub row: Option<u64> = .None
     pub screen: app.Screen = .Overview
     pub query: str = ""
+    /// Applications shown on their own, each in its colour. Empty shows every application.
+    pub picks: Vec<app.Pick> = []
+    /// Only the globe shows, over the whole screen.
+    pub immersed: bool = false
+    /// Whether the window covers its screen now, and whether going immersive made it so.
+    pub full: bool = false
+    pub filled: bool = false
+    /// Whether the window has covered its screen since going immersive.
+    pub covered: bool = false
+    pub stirred_ns: u64 = 0
+    pub meter: app.Meter = app.Meter {}
+    /// Whether the log file holds the latest line.
+    pub logged: bool = true
     pub sort: app.SortBy = .Down
     pub descending: bool = true
     pub show_closed: bool = false
@@ -125,13 +146,14 @@ fn aim(mut s: app.State, lon: f64, lat: f64) {
 
 fn fly(mut s: app.State, to: globe.Camera) {
     s.glide = app.Glide {}
+    s.stepped_ns = s.now_ns
     if s.settings.reduce_motion { s.cam = to } else { s.glide.flight = .Some(app.Flight { from: s.cam, to }) }
 }
 
-/// Moves everything that glides on to now. A pause between frames counts as one slow frame.
+/// Flights use elapsed time even on a slow renderer. Cap larger drag steps so they don't jump.
 fn step(mut s: app.State) {
     let dt = (s.now_ns - s.stepped_ns).to_f64() / 1_000_000_000.0
-    if dt > 0.034 { dt = 0.016 }
+    if dt > 0.034 && s.glide.flight is .None { dt = 0.016 }
     s.stepped_ns = s.now_ns
     if s.grab is .None && s.glide.moving() { s.cam = s.glide.step(s.cam, dt, s.settings.flat) }
     if s.top != s.goal {
@@ -195,7 +217,7 @@ fn reorder(mut s: app.State) {
     let next: Vec<u64> = []
     if s.snap is .Some(snap) {
         for i in arrange(snap.rows, s.query, s.sort, s.descending) {
-            if (snap.rows[i].phase is .Closed) == s.show_closed { next.push(i) }
+            if (snap.rows[i].phase is .Closed) == s.show_closed && s.shows(snap.rows[i]) { next.push(i) }
         }
     }
     s.order = move next
@@ -234,10 +256,12 @@ pub fn main() -> u8 {
     }
 }
 
-fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>, dir: str, data: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>, dir: str, data: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Env, winnet.WinNet } {
     let s = State { world: globe.World.load(), zone_home, settings: Settings.load(dir) }
     s.cam = s.rest()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    let perf_log = std.sys.Env.var("NETEARTH_PERF_LOG") ?? ""
+    s.meter.logging = !perf_log.is_empty()
     defer r.close()
     while r.next(
         mut s
@@ -251,9 +275,25 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
             }
         }
         { _id, s, mut v => draw(s, mut v) }
-        { mut s, move m, mut _c => s.now_ns = std.sys.Clock.now(); update(mut s, m, ch) }
+        { mut s, move m, mut c =>
+            s.now_ns = std.sys.Clock.now()
+            let was = s.immersed
+            update(mut s, m, ch)
+            if s.immersed == was { return }
+            // The window may already fill the screen, or have left it with F11. One that was never
+            // seen to cover it may still do so: some systems report every screen as one.
+            if s.immersed { s.filled = !s.full }
+            if s.immersed && !s.full || !s.immersed && s.filled && (s.full || !s.covered) { c.fullscreen() }
+        }
     ) {
         s.now_ns = std.sys.Clock.now()
+        watch(mut s, mut r)
+        if s.meter.logging && !s.logged {
+            s.logged = true
+            let text = LOG_HEAD.clone()
+            for l in s.meter.log { text.push(l) }
+            let _ = std.sys.write_text(perf_log, text) ?? ()
+        }
         if s.dirty {
             s.dirty = false
             s.save_failed = !Settings.save(s.settings, dir)
@@ -266,11 +306,36 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
     if r.open_error_count() > 0 { 2 } else { 0 }
 }
 
+fn age_ms() -> Option<u64> needs { std.sys.Fs, std.sys.Clock, winnet.WinNet } {
+    let .Some(u) = own_usage() else { return .None }
+    .Some(u.age_ns / 1_000_000)
+}
+
+/// Reads what the window has shown and whether it covers its screen.
+fn watch(mut s: app.State, mut r: ui.app.Runner<ui.app.Main, app.Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, winnet.WinNet } {
+    let presented: u64 = 0
+    let screen: Option<ui.DisplayMetrics> = .None
+    let _ = r.with_window(ui.app.MAIN) { mut w => presented = w.presented; screen = w.window_display() }
+    let before = s.meter.seen
+    s.meter.shown(presented, s.now_ns)
+    if presented > 0 && s.meter.opened_ms is .None { s.meter.opened_ms = age_ms() }
+    if presented > before && s.snap is .Some(_) && s.meter.ready_ms is .None { s.meter.ready_ms = age_ms() }
+    if screen is .Some(d) {
+        if r.window(ui.app.MAIN) is .Some(i) {
+            let f = std.simd.f32x4.to_array(d.frame)
+            s.full = i.w >= f[2] - 1.0 && i.h >= f[3] - 1.0
+            // Leaving full screen with F11 brings the menu back too.
+            if s.immersed && s.full { s.covered = true }
+            if s.immersed && s.covered && !s.full { s.immersed = false; s.selected = .None }
+        }
+    }
+}
+
 fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
     match m {
         .Tick => loop {
             match ch.try_recv() {
-                .Ok(snap) => if !s.paused {
+                .Ok(snap) => { s.meter.tick(snap.usage); s.meter.note(); s.logged = false; if !s.paused {
                     if !snap.per_conn && s.source is .None { s.source = busiest(snap.rates) }
                     let (down, up) = traffic(snap, s.source)
                     if s.history.len() >= HISTORY { let _ = s.history.remove(0) ?? (0, 0) }
@@ -278,7 +343,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
                     note_births(mut s, snap)
                     s.snap = .Some(snap)
                     reorder(mut s)
-                }
+                } }
                 .Err(_) => break
             }
         }
@@ -344,6 +409,17 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
         .ToggleClosed => { s.show_closed = !s.show_closed; rewind(mut s); reorder(mut s) }
         .TogglePause => s.paused = !s.paused
         .Tab { tab } => s.tab = tab
+        .PickApp { name } => { toggle_pick(mut s.picks, name); rewind(mut s); reorder(mut s) }
+        .ClearApps => { s.picks = []; rewind(mut s); reorder(mut s) }
+        .Immerse => {
+            s.immersed = !s.immersed
+            s.stirred_ns = s.now_ns
+            s.covered = false
+            s.selected = .None
+            if s.immersed { s.screen = .Overview; s.show_closed = false; s.drawer = false; s.placing = false; s.row = .None; rewind(mut s); reorder(mut s) }
+        }
+        .Stir => s.stirred_ns = s.now_ns
+        .TogglePerf => { s.settings.perf = !s.settings.perf; s.dirty = true }
         .Focus { name } => { s.query = if s.query == exactly(name) { "" } else { exactly(name) }; rewind(mut s); reorder(mut s) }
         .Scroll { by, most } => {
             let most = most.to_f32()

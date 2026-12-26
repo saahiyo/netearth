@@ -1,0 +1,15 @@
+namespace app
+
+test "chosen apps get different colours and keep them" {
+    let p: Vec<app.Pick> = []
+    toggle_pick(mut p, "a")
+    toggle_pick(mut p, "b")
+    toggle_pick(mut p, "c")
+    assert tint_of(p, "a") == .Some(0) && tint_of(p, "b") == .Some(1) && tint_of(p, "c") == .Some(2)
+    toggle_pick(mut p, "b")
+    assert tint_of(p, "b") is .None && tint_of(p, "c") == .Some(2)
+    toggle_pick(mut p, "d")
+    assert tint_of(p, "d") == .Some(1)
+    for n in ["e", "f", "g", "h", "i", "j"] { toggle_pick(mut p, n) }
+    assert p.len() == 9 && tint_of(p, "j") is .Some(_)
+}

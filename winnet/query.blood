@@ -24,6 +24,10 @@ pub shareable extern service WinNet {
     @target(os: "windows")
     priv fn close(handle: u64) -> i32 = "CloseHandle";
     @target(os: "windows")
+    priv fn times(process: u64, @ptr mut began: [u8], @ptr mut ended: [u8], @ptr mut kernel: [u8], @ptr mut user: [u8]) -> i32 = "GetProcessTimes";
+    @target(os: "windows")
+    priv fn memory(process: u64, @ptr mut counters: [u8], size: u32) -> i32 = "K32GetProcessMemoryInfo";
+    @target(os: "windows")
     priv fn time_zone(@ptr mut info: [u8]) -> u32 = "GetDynamicTimeZoneInformation";
 }
 
@@ -150,4 +154,20 @@ pub fn home_from_zone() -> Option<core.Spot> needs { WinNet } {
     let info = zeros(432)
     if WinNet.time_zone(mut info) == 0xffff_ffffu32 { return .None }
     zone_spot(wide(info, 172, 128))
+}
+
+/// This process, as Windows' own functions name it.
+priv const SELF: u64 = 0xffff_ffff_ffff_ffffu64
+/// 1970 in Windows time, which counts tenths of a microsecond from 1601.
+priv const EPOCH: u64 = 116_444_736_000_000_000
+
+pub fn usage() -> Option<core.Usage> needs { WinNet, std.sys.Clock } {
+    if std.os.target() != .Windows { return .None }
+    let (began, ended, kernel, user, mem) = (zeros(8), zeros(8), zeros(8), zeros(8), zeros(72))
+    if WinNet.times(SELF, mut began, mut ended, mut kernel, mut user) == 0 { return .None }
+    put_u32(mut mem, 0, 72)
+    if WinNet.memory(SELF, mut mem, 72u32) == 0 { return .None }
+    let now = std.sys.Clock.wall().ns.to_u64()
+    let start = (le(began, 0, 8) - EPOCH) * 100
+    .Some(core.Usage { cpu_ns: (le(kernel, 0, 8) + le(user, 0, 8)) * 100, memory: le(mem, 16, 8), at_ns: std.sys.Clock.now(), age_ns: if now > start { now - start } else { 0 } })
 }
