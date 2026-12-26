@@ -15,6 +15,7 @@ pub struct Snapshot {
     pub took_ns: u64
     pub malformed: u64
     pub unreadable: Vec<str>
+    pub usage: Option<core.Usage> = .None
 }
 
 pub const KEEP_CLOSED: u64 = 2000
@@ -54,6 +55,7 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) 
             took_ns: std.sys.Clock.now() - start
             malformed: s.malformed
             unreadable: s.unreadable.clone()
+            usage: own_usage()
         }
         match ch.try_send(move snap) {
             .Ok(_) => {}

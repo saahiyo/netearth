@@ -33,6 +33,10 @@ pub fn Glide.moving(g: app.Glide) -> bool {
     g.flight is .Some(_) || g.zoom is .Some(_) || g.east != 0.0 || g.north != 0.0
 }
 
+fn Glide.flight_progress(g: app.Glide) -> Option<f32> {
+    if g.flight is .Some(f) { .Some((f.gone_s / FLIGHT_S).to_f32()) } else { .None }
+}
+
 fn held(v: f64, most: f64) -> f64 { if v > most { most } else if v < 0.0 - most { 0.0 - most } else { v } }
 
 fn short_way(d: f64) -> f64 { if d > 180.0 { d - 360.0 } else if d < -180.0 { d + 360.0 } else { d } }

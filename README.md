@@ -6,9 +6,14 @@
 
 - Live TCP and UDP connections with process, addresses, state, age and speed
 - A full-window globe or flat map with a line to each place, clustered markers and a heatmap
+- Click applications in the list to show only their lines, each in its own colour
+- Click a destination to focus its lines and open its details
+- Press F or *Full screen* for the globe alone; click a destination to fly to it, or press Esc to return
 - Search, sorting, history, traffic by application, country and network, CSV and JSON export
 
 NetEarth reads connections and looks up locations on your computer. The app itself sends nothing over the network.
+
+Stars shift with the camera as you drag or zoom. *Settings > Reduce motion* keeps the stars fixed and makes camera moves and detail panels snap into place.
 
 ## Install
 
@@ -60,9 +65,20 @@ The installers use last month's location files when this month's are not out yet
 | Windows Server 2025 x86_64, software Direct3D | Tested on every change |
 | macOS | No collector yet |
 
-On that Windows 11 laptop, v0.2.0 with about 65 live connections, in a maximized window: dragging the globe showed 47 to 58 new frames per second over three tries, and used about half a CPU core. The test could not look more often than that, so the real rate may be higher. Left alone, the app used about 6% of a core and 130 MB of memory.
+On that Windows 11 laptop on battery (1920×1080, 125% scaling, performance logging enabled), five launches took 0.75–1.33 s to show the first frame and 2.75–3.33 s to show connections. The maximized window showed 61 connections when three apps were selected.
+
+| Activity | Median app FPS per run | Mean CPU (% of one core) | Peak working set |
+| --- | ---: | ---: | ---: |
+| No input, 15 s | — | 46% | 130 MiB |
+| Globe drag, three 8 s runs | 45 / 65 / 64 | 32% / 77% / 71% | 131 MiB |
+| Wheel zoom, 8 s | 50 | 45% | 131 MiB |
+| Immersive drag, 8 s | 61 | 73% | 133 MiB |
+
+FPS uses one-second samples with movement, not display refreshes. The app continued redrawing without input. An earlier v0.2.0 run used about 6% of one core without input, but the workloads and measurement methods differed. These results do not establish a steady 60 FPS or explain the CPU difference.
 
 On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core and 200 MB of memory over 20 seconds with nobody touching it. Most of that is drawing in software.
+
+To measure your own machine, turn on *Settings > Show performance*. It shows frames per second counted by the app as it hands them to the screen, plus processor use, memory and startup time. Set `NETEARTH_PERF_LOG` to a file path to save these figures every second; the file keeps the last ten minutes.
 
 ## Develop
 
@@ -77,7 +93,7 @@ On the Ubuntu machine (2 CPUs, no GPU) the app used about 44% of one CPU core an
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |
 | `tools/worldgen` | Builds the world shapes from Natural Earth |
-| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with three changes: a higher triangle limit in `ui/win/d3d12_win.c`, a window icon in `ui/win/shell_win.c`, and a faster path for large meshes in `ui/gpu/encode.blood` |
+| `pkg` | Copy of BloodLang's UI packages, v0.0.23, with four changes: a higher triangle limit in `ui/win/d3d12_win.c`, a window icon in `ui/win/shell_win.c`, a faster path for large meshes in `ui/gpu/encode.blood`, and a count of frames shown in `ui/window/shell.blood` |
 
 Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).
 

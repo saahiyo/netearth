@@ -1,0 +1,43 @@
+/// What this program has used so far.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub struct Usage {
+    pub cpu_ns: u64
+    /// Bytes of physical memory in use.
+    pub memory: u64
+    /// When this was read, on the monotonic clock.
+    pub at_ns: u64
+    /// How long ago the program started.
+    pub age_ns: u64
+}
+
+/// Linux counts processor time in hundredths of a second.
+const TICK_NS: u64 = 10_000_000
+
+fn number(s: str) -> u64 { try { std.num.parse_u64(s)? } catch { _ => 0u64 } }
+
+/// Reads `/proc/self/stat`, `/proc/self/status` and `/proc/uptime`.
+pub fn parse_usage(stat: str, status: str, uptime: str, at_ns: u64) -> Option<core.Usage> {
+    // The name in brackets can hold spaces, so fields are counted from its end.
+    let rest: str = ""
+    for part in stat.split(") ") { rest = part.clone() }
+    let f: Vec<str> = []
+    for w in rest.split(" ") { f.push(w.clone()) }
+    if f.len() < 20 { return .None }
+    let memory: u64 = 0
+    for l in status.split("\n") {
+        if l.starts_with("VmRSS:") { memory = number(l[6..].clone().replace("kB", "").trim().clone()) * 1024 }
+    }
+    let up = uptime[..uptime.find(" ") ?? uptime.len()].clone().replace(".", "")
+    let since = number(up) * TICK_NS
+    let began = number(f[19]) * TICK_NS
+    .Some(core.Usage { cpu_ns: (number(f[11]) + number(f[12])) * TICK_NS, memory, at_ns, age_ns: if since > began { since - began } else { 0 } })
+}
+
+pub fn usage_linux() -> Option<core.Usage> needs { std.sys.Fs, std.sys.Clock } {
+    let stat = std.sys.Fs.read_text("/proc/self/stat") ?? ""
+    let status = std.sys.Fs.read_text("/proc/self/status") ?? ""
+    let uptime = std.sys.Fs.read_text("/proc/uptime") ?? ""
+    parse_usage(stat, status, uptime, std.sys.Clock.now())
+}

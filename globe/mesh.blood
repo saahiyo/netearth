@@ -100,8 +100,9 @@ fn rimmed(v: globe.View, p: globe.Vec3) -> globe.Vec3 {
 }
 
 /// Appends an arc from `a` to `b`, lifted in proportion to the angle between them. It connects
-/// two places; it is not the route packets take. `glow` runs 0 to 1 along the arc.
-pub fn arc(v: globe.View, a: globe.Vec3, b: globe.Vec3, steps: u64, mut out: Vec<globe.Seg>) {
+/// two places; it is not the route packets take. `glow` runs 0 to 1 along the arc. `spread` sets how
+/// far it bows, so several arcs between the same places can lie side by side.
+pub fn arc(v: globe.View, a: globe.Vec3, b: globe.Vec3, steps: u64, spread: f32, mut out: Vec<globe.Seg>) {
     let c = dot(a, b)
     let angle = std.f32.acos(if c > 1.0 { 1.0 } else if c < -1.0 { -1.0 } else { c })
     if angle < 0.002 || steps == 0 { return }
@@ -109,7 +110,7 @@ pub fn arc(v: globe.View, a: globe.Vec3, b: globe.Vec3, steps: u64, mut out: Vec
     let lift = 0.012 + 0.045 * angle
     // Bowed to one side, so lines to places in the same direction fan out instead of overlapping.
     let n = globe.Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
-    let bow = if s < 0.05 { 0.0f32 } else { 0.13 * angle / s }
+    let bow = if s < 0.05 { 0.0f32 } else { 0.13 * spread * angle / s }
     let was = v.project(a)
     for i in 1..steps + 1 {
         let t = i.to_f32() / steps.to_f32()

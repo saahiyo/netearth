@@ -24,6 +24,8 @@ pub struct Window {
     mode: ui.SurfaceMode
     caps: ui.Capabilities
     last_gpu_us: u64
+    /// NetEarth: frames handed to the screen since the window opened.
+    pub presented: u64 = 0u64
     last_tris: u64
     last_icons: u64
     last_strokes: u64
@@ -1326,6 +1328,7 @@ priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
     sh.last_icons = if sh.caps.has(ui.CAP_ICONS) { icons } else { 0u64 }
     sh.last_strokes = sh.core.fb.strokes.len()
     sh.last_gpu_us = us
+    if onscreen && us > 0u64 { sh.presented += 1u64 }
     us
 }
 

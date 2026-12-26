@@ -59,15 +59,15 @@ test "arcs reach their ends, hide behind the globe, and survive antipodes" {
     let v = globe.Camera { lon: 0.0, lat: 0.0 }.view(100.0)
     let out: Vec<globe.Seg> = []
     let b = on_sphere(40.0, 10.0)
-    arc(v, on_sphere(-40.0, 0.0), b, 32, mut out)
+    arc(v, on_sphere(-40.0, 0.0), b, 32, 1.0, mut out)
     assert out.len() == 32
     let end = v.project(b)
     assert std.f32.abs(out[31].x1 - end.x) < 0.1 && std.f32.abs(out[31].y1 - end.y) < 0.1
     let back: Vec<globe.Seg> = []
-    arc(v, on_sphere(170.0, 0.0), on_sphere(-170.0, 0.0), 32, mut back)
+    arc(v, on_sphere(170.0, 0.0), on_sphere(-170.0, 0.0), 32, 1.0, mut back)
     assert back.len() == 0
     let far: Vec<globe.Seg> = []
-    arc(v, on_sphere(0.0, 0.0), on_sphere(180.0, 0.0), 32, mut far)
+    arc(v, on_sphere(0.0, 0.0), on_sphere(180.0, 0.0), 32, 1.0, mut far)
     for s in far { assert std.f32.is_finite(s.x1) && std.f32.is_finite(s.y1) }
 }
 

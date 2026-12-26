@@ -1,0 +1,30 @@
+namespace app
+
+test "the frame rate covers only the time something moved" {
+    let m = Meter {}
+    let t: u64 = 5_000_000_000
+    for i in 1..31u64 { m.shown(i, t); t += 10_000_000 }
+    // A pause, then one lone frame.
+    m.shown(31, t + 800_000_000)
+    m.tick(.None)
+    assert m.fps == .Some(100.0) && m.gap_ms == 10.0
+    m.tick(.None)
+    assert m.fps is .None
+}
+
+test "processor use is the share of one core since the last reading" {
+    let m = Meter {}
+    m.tick(.Some(core.Usage { cpu_ns: 100, memory: 5, at_ns: 1000, age_ns: 0 }))
+    assert m.cpu is .None && m.memory == 5
+    m.tick(.Some(core.Usage { cpu_ns: 600, memory: 7, at_ns: 3000, age_ns: 0 }))
+    assert m.cpu == .Some(25.0) && m.memory == 7
+}
+
+test "the log is off unless asked for and keeps only the latest lines" {
+    let m = Meter {}
+    m.note()
+    assert m.log.is_empty()
+    m.logging = true
+    for i in 0..LOG_LINES + 5 { m.memory = i; m.note() }
+    assert m.log.len() == LOG_LINES && m.log[0].contains(",5,") && m.log[LOG_LINES - 1].contains(",604,")
+}
