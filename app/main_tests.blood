@@ -54,11 +54,8 @@ test "the busiest map fits the 131072 triangles Direct3D draws" {
     let marks: Vec<app.Marker> = []
     for i in 0..600u64 { marks.push(Marker { lon: (i % 60).to_f64() * 6.0 - 180.0, lat: (i / 60).to_f64() * 14.0 - 63.0, count: 3, fresh: false }) }
     s.settings.home = .Some(core.Spot { lon: 0.0, lat: 0.0 })
-    for flat in [false, true] {
-        s.settings.flat = flat
-        let n = map_tris(s, Look { flat: s.settings.flat, heat: if s.settings.heat { 1.0 } else { 0.0 }, lift: 0.0, swell: 1.0 }, marks, 1400.0, 800.0).len()
-        assert n < 131072 && n > 4096
-    }
+    let n = map_tris(s, Look { lift: 0.0, swell: 1.0 }, marks, 1400.0, 800.0).len()
+    assert n < 131072 && n > 4096
 }
 
 test "the adapter carrying the most traffic is listed first" {
@@ -75,4 +72,40 @@ test "an arc's glow does not cross the part hidden behind the globe" {
     assert spans.len() == 3
     assert spans[0].x1 == 2.0 && spans[1].x1 == 3.0 && spans[2].x0 == 7.0 && spans[2].x1 == 9.0
     assert haze_spans([seg(0.0, 1.0, 0.1), seg(1.0, 2.0, 0.2)], 0.15).len() == 1
+}
+
+
+test "a marker opens, reverses on dismissal and finishes without an idle timer" {
+    let s = State { world: globe.World.load() }
+    let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
+    defer std.sync.Channel.release(move ch)
+    let hit = Spotted { lon: 20.0, lat: 15.0, merged: 0 }
+    update(mut s, .Pick { spot: .None, hit: .Some(hit) }, ch)
+    s.now_ns += 240_000_000
+    step(mut s)
+    assert s.reveal == 0.5 && s.panel_moving()
+    update(mut s, .Deselect, ch)
+    s.now_ns += 95_000_000
+    step(mut s)
+    assert s.reveal == 0.25 && s.closing && s.selected == .Some(hit)
+    update(mut s, .Pick { spot: .None, hit: .Some(hit) }, ch)
+    assert !s.closing && s.reveal == 0.25
+    s.now_ns += 900_000_000
+    step(mut s)
+    assert s.reveal == 1.0 && !s.gliding()
+    update(mut s, .Pick { spot: .None, hit: .None }, ch)
+    s.now_ns += 400_000_000
+    step(mut s)
+    assert s.selected is .None && !s.gliding()
+    update(mut s, .ToggleMotion, ch)
+    update(mut s, .Pick { spot: .None, hit: .Some(hit) }, ch)
+    assert !s.gliding() && s.reveal == 1.0
+    update(mut s, .Deselect, ch)
+    assert s.selected is .None && !s.gliding()
+}
+
+test "local ports distinguish connections to the same destination" {
+    assert local_port("[::1]:8080") == ":8080"
+    assert local_port("127.0.0.1:25") == ":25"
+    assert local_port("") == ""
 }

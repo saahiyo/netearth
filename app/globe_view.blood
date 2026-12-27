@@ -110,16 +110,13 @@ fn spread(lane: u64) -> f32 {
     if lane % 2 == 1 { 1.0 + step } else { 1.0 - step }
 }
 
-/// The active projection, so markers, arcs and picking treat the globe and flat map alike.
+/// The globe projection shared by rendering and picking.
 @derive(Copy)
-struct Lens { cam: globe.Camera, view: globe.View, flat: bool, radius: f64, scale: f64, cx: f32, cy: f32 }
+struct Lens { cam: globe.Camera, view: globe.View, radius: f64, cx: f32, cy: f32 }
 
 /// How the map is shown this frame, while it changes between looks.
 @derive(Copy)
 struct Look {
-    flat: bool
-    /// From lines to the heatmap, 0 to 1.
-    heat: f32
     /// How far the map moves up to clear the table.
     lift: f32
     /// Extra size while another screen opens over it.
@@ -128,21 +125,17 @@ struct Look {
 
 fn lens(s: app.State, look: Look, w: f32, h: f32) -> Lens {
     let radius = globe_radius(w, h) * look.swell
-    Lens { cam: s.cam, view: s.cam.view(radius), flat: look.flat, radius, scale: s.cam.flat_scale(w.to_f64() * look.swell), cx: w * 0.5, cy: h * 0.5 - look.lift }
+    Lens { cam: s.cam, view: s.cam.view(radius), radius, cx: w * 0.5, cy: h * 0.5 - look.lift }
 }
 
 /// Where a place lands in the panel, or `.None` when it is behind the globe.
 fn Lens.at(l: Lens, lon: f64, lat: f64) -> Option<(f32, f32)> {
-    if l.flat {
-        let (x, y) = l.cam.flat(l.scale, lon, lat)
-        return .Some((l.cx + x, l.cy + y))
-    }
     let q = l.view.project(globe.on_sphere(lon, lat))
     if q.z <= 0.0 { .None } else { .Some((l.cx + q.x, l.cy + q.y)) }
 }
 
 fn Lens.pick(l: Lens, x: f32, y: f32) -> Option<(f64, f64)> {
-    if l.flat { l.cam.flat_pick(l.scale, x - l.cx, y - l.cy) } else { l.cam.pick(l.radius, x - l.cx, y - l.cy) }
+    l.cam.pick(l.radius, x - l.cx, y - l.cy)
 }
 
 /// A cluster ready to draw; `lead` is the marker it sits on.
@@ -178,26 +171,6 @@ fn pin_radius(count: u64) -> f32 {
     if r > 6.0 { 6.0 } else { r }
 }
 
-fn grid_line(l: Lens, a: (f64, f64), b: (f64, f64), mut out: Vec<ui.engine.TriInst>) {
-    let .Some(p) = l.at(a.0, a.1) else { return }
-    let .Some(q) = l.at(b.0, b.1) else { return }
-    // The flat map wraps at its seam.
-    if std.f32.abs(p.0 - q.0) > l.cx { return }
-    hairline(p.0, p.1, q.0, q.1, 1.5, ink(INK, 0.012), mut out)
-}
-
-/// Latitude and longitude lines every 30 degrees.
-fn graticule(l: Lens, mut out: Vec<ui.engine.TriInst>) {
-    for m in 0..12u64 {
-        let lon = m.to_f64() * 30.0 - 180.0
-        for k in 0..30u64 { let lat = k.to_f64() * 6.0 - 90.0; grid_line(l, (lon, lat), (lon, lat + 6.0), mut out) }
-    }
-    for m in 1..6u64 {
-        let lat = m.to_f64() * 30.0 - 90.0
-        for k in 0..60u64 { let lon = k.to_f64() * 6.0 - 180.0; grid_line(l, (lon, lat), (lon + 6.0, lat), mut out) }
-    }
-}
-
 fn mix(a: u32, b: u32, t: f32) -> ui.Color {
     let k = if t < 0.0 { 0.0f32 } else if t > 1.0 { 1.0f32 } else { t }
     let part: fn(u32, u32, u32, f32) -> u32 = { a, b, shift, k =>
@@ -211,26 +184,44 @@ fn mix(a: u32, b: u32, t: f32) -> ui.Color {
 /// Land is lit from the top of the window.
 fn soil(y: f32, half: f32) -> ui.Color { mix(0x292D39, 0x101117, (y / half + 1.0) * 0.5) }
 
-/// Three depths follow the camera without a timer. Periodic offsets meet at the date line.
-fn stars(s: app.State, w: f32, h: f32, mut out: Vec<ui.engine.TriInst>) {
-    let motion = !s.settings.reduce_motion && !s.settings.flat
+/// Stable points in four depth planes. Only camera motion changes the sky.
+fn stars(s: app.State, w: f32, h: f32, globe_lens: Option<Lens>, mut out: Vec<ui.engine.TriInst>) {
+    let motion = !s.settings.reduce_motion
     let angle = s.cam.lon.to_f32() * 0.017453293
-    let dx = if motion { -36.0 * std.f32.sin(angle) } else { 0.0f32 }
-    let dy = if motion { s.cam.lat.to_f32() * 0.35 } else { 0.0f32 }
-    let zoom = if motion { (s.cam.zoom.to_f32() - 1.0) * 0.045 } else { 0.0f32 }
-    for i in 1..241u64 {
-        let k = (i * 2654435761) % 4294967296
-        let depth = 0.24 + 0.38 * (i % 3).to_f32()
-        let u = (k % 9973).to_f32() / 9973.0 - 0.5
-        let v = (k / 9973 % 7919).to_f32() / 7919.0 - 0.5
-        let x = w * (0.5 + u * (1.0 + depth * zoom)) + dx * depth
-        let y = h * (0.5 + v * (1.0 + depth * zoom)) + dy * depth
-        let bright = i % 17 == 0
-        if bright {
-            disc(x, y, 7.5, 10, ink(0x127FFF, 0.60), ink(ACCENT, 0.0), mut out)
+    let dx = if motion { -92.0 * std.f32.sin(angle) } else { 0.0f32 }
+    let dy = if motion { s.cam.lat.to_f32() * 0.75 } else { 0.0f32 }
+    let zoom = if motion { 0.20 * (1.0 - 1.0 / s.cam.zoom.to_f32()) } else { 0.0f32 }
+    let count = panel_edge(w * h / 1850.0, 320.0, 1400.0).to_u64()
+    let seed: u64 = 713
+    for i in 0..count {
+        seed = seed * 48271 % 2147483647
+        let u = seed.to_f32() / 2147483647.0 - 0.5
+        seed = seed * 48271 % 2147483647
+        let v = seed.to_f32() / 2147483647.0 - 0.5
+        let depth = 0.16 + 0.28 * (i % 4).to_f32()
+        let x = w * 0.5 + (w + 200.0) * u * (1.0 + depth * zoom) + dx * depth
+        let y = h * 0.5 + (h + 150.0) * v * (1.0 + depth * zoom) + dy * depth
+        if x < -12.0 || x > w + 12.0 || y < -12.0 || y > h + 12.0 { continue }
+        if globe_lens is .Some(l) {
+            let r = l.view.radius - 16.0
+            if (x - l.cx) * (x - l.cx) + (y - l.cy) * (y - l.cy) < r * r { continue }
         }
-        let c = if bright { ink(GLOW, 1.0) } else { ink(if i % 4 == 0 { ACCENT } else { INK }, 0.16 + depth * 0.54) }
-        disc(x, y, if bright { 1.6f32 } else { 0.5 + depth * 0.65 }, 4, c, c, mut out)
+        // Soften points under the navigation and live counters, without a hard edge.
+        let clearance = if x < w * 0.5 { x - 300.0 } else { w - x - 300.0 }
+        let edge = panel_edge(clearance / 100.0, 0.0, 1.0)
+        let vertical = panel_edge((y - 246.0) / 70.0, 0.0, 1.0) * panel_edge((h - y - 364.0) / 70.0, 0.0, 1.0)
+        let shade = if s.immersed { 1.0f32 } else if globe_lens is .None { 0.25f32 } else { 0.2 + 0.8 * (edge + (1.0 - edge) * vertical) }
+        let energy = (seed % 1009).to_f32() / 1009.0
+        if energy > 0.967 {
+            let power = 0.7 + 0.3 * std.f32.sin(i.to_f32() + dx * 0.03 + dy * 0.04 + zoom * 9.0)
+            disc(x, y, 7.0 + depth * 6.0, 10, ink(0x106EFF, 0.36 * power * shade), ink(ACCENT, 0.0), mut out)
+            disc(x, y, 4.5, 8, ink(0x3595FF, power * shade), ink(ACCENT, 0.0), mut out)
+            disc(x, y, 1.1 + depth * 0.65, 8, ink(INK, shade), ink(GLOW, 0.78 * shade), mut out)
+        } else {
+            let hue = if i % 5 == 0 { 0x589CFF } else { 0xE6EBFF }
+            let c = ink(hue, (0.14 + energy * 0.68) * shade)
+            disc(x, y, 0.46 + 0.55 * depth + 0.45 * energy, 5, c, c, mut out)
+        }
     }
 }
 
@@ -258,29 +249,20 @@ fn halo(l: Lens, r0: f32, r1: f32, hue: u32, a0: f32, a1: f32, floor: f32, mut o
 fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
     let land: Vec<globe.Face> = []
     let segs: Vec<globe.Seg> = []
-    let half = if l.flat { l.cy } else { l.view.radius }
-    if l.flat {
-        world.flat_land(l.cam, l.scale, l.cx, l.cy, mut land)
-        world.flat_outlines(l.cam, l.scale, l.cx, l.cy, mut segs)
-    } else {
-        let r = l.view.radius
-        halo(l, r, r * 1.045, 0x147FFF, 0.66, 0.13, 0.0, mut out)
-        halo(l, r * 1.045, r * 1.13, 0x147FFF, 0.13, 0.0, 0.0, mut out)
-        halo(l, r, r + 11.0, 0x50C6FF, 0.94, 0.0, 0.0, mut out)
-        disc(l.cx, l.cy, r, 144, ink(0x11131A, 1.0), ink(0x090A0E, 1.0), mut out)
-        world.land(l.view, l.cx, l.cy, mut land)
-        world.outlines(l.view, l.cx, l.cy, mut segs)
-    }
+    let r = l.view.radius
+    halo(l, r, r * 1.045, 0x147FFF, 0.66, 0.13, 0.0, mut out)
+    halo(l, r * 1.045, r * 1.13, 0x147FFF, 0.13, 0.0, 0.0, mut out)
+    halo(l, r, r + 11.0, 0x50C6FF, 0.94, 0.0, 0.0, mut out)
+    disc(l.cx, l.cy, r, 144, ink(0x11131A, 1.0), ink(0x090A0E, 1.0), mut out)
+    world.land(l.view, l.cx, l.cy, mut land)
+    world.outlines(l.view, l.cx, l.cy, mut segs)
     for f in land {
-        out.push(ui.engine.tri_inst(l.cx + f.x0, l.cy + f.y0, l.cx + f.x1, l.cy + f.y1, l.cx + f.x2, l.cy + f.y2, soil(f.y0, half), soil(f.y1, half), soil(f.y2, half), 1.0, ui.engine.NO_CLIP, SHARP))
+        out.push(ui.engine.tri_inst(l.cx + f.x0, l.cy + f.y0, l.cx + f.x1, l.cy + f.y1, l.cx + f.x2, l.cy + f.y2, soil(f.y0, r), soil(f.y1, r), soil(f.y2, r), 1.0, ui.engine.NO_CLIP, SHARP))
     }
-    if l.flat { graticule(l, mut out) }
     for s in segs {
         let c = ink(0x505664, 0.10 + 0.21 * s.glow)
         hairline(l.cx + s.x0, l.cy + s.y0, l.cx + s.x1, l.cy + s.y1, 1.3, c, mut out)
     }
-    if l.flat { return }
-    let r = l.view.radius
     halo(l, r, r * 0.92, 0x187FFF, 0.38, 0.0, 0.0, mut out)
     halo(l, r, r - 9.0, 0x4BBEFF, 0.84, 0.0, 0.0, mut out)
     halo(l, r - 1.0, r + 1.6, 0xF2FCFF, 1.0, 0.84, 0.0, mut out)
@@ -290,58 +272,41 @@ fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
 fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
     let out: Vec<ui.engine.TriInst> = []
     let l = lens(s, look, w, h)
-    stars(s, w, h, mut out)
+    stars(s, w, h, .Some(l), mut out)
     ground(s.world, l, mut out)
-
-    if look.heat > 0.0 {
-        for m in marks {
-            let .Some((x, y)) = l.at(m.lon, m.lat) else { continue }
-            let r = 26.0 + 9.0 * std.f32.sqrt(m.count.to_f32())
-            disc(x, y, if r > 90.0 { 90.0f32 } else { r }, 28, ink(tint_ink(m.tint, ACCENT), 0.42 * look.heat), ink(tint_ink(m.tint, ACCENT), 0.0), mut out)
-        }
-    }
 
     let chosen = s.chosen_visible(marks)
     if s.home() is .Some(o) {
         let from = globe.on_sphere(o.lon, o.lat)
-        let drawn = 1.0 - look.heat
-        if drawn > 0.0 {
-            // Coarser arcs when there are hundreds, so the map stays within what Direct3D draws.
-            let steps: u64 = if marks.len() <= 200 { 32 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
-            for m in marks {
-                let arcs: Vec<globe.Seg> = []
-                if l.flat {
-                    let (ax, ay) = l.cam.flat(l.scale, o.lon, o.lat)
-                    let (bx, by) = l.cam.flat(l.scale, m.lon, m.lat)
-                    globe.flat_arc(ax, ay, bx, by, steps, spread(m.lane), mut arcs)
-                } else {
-                    globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, spread(m.lane), mut arcs)
-                }
-                let picked = chosen == .Some(place_key(m.lon, m.lat))
-                let light = if chosen is .Some(_) && !picked { drawn * 0.25 } else { drawn }
-                let around = tint_ink(m.tint, ACCENT)
-                let hue = if m.tint is .None && (m.fresh || picked) { GLOW } else { around }
-                let grown = if picked { 1.0f32 } else { s.growth(m) }
-                for a in haze_spans(arcs, grown) {
-                    let haze = ink(around, (0.055 + 0.22 * std.f32.abs(a.glow - 0.5)) * light)
-                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
-                }
+        // Coarser arcs when there are hundreds, so the map stays within what Direct3D draws.
+        let steps: u64 = if marks.len() <= 200 { 32 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
+        for m in marks {
+            let arcs: Vec<globe.Seg> = []
+            globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, spread(m.lane), mut arcs)
+            let picked = chosen == .Some(place_key(m.lon, m.lat))
+            let light = if chosen is .Some(_) && !picked { 0.25f32 } else { 1.0f32 }
+            let around = tint_ink(m.tint, ACCENT)
+            let hue = if m.tint is .None && (m.fresh || picked) { GLOW } else { around }
+            let grown = if picked { 1.0f32 } else { s.growth(m) }
+            for a in haze_spans(arcs, grown) {
+                let haze = ink(around, (0.055 + 0.22 * std.f32.abs(a.glow - 0.5)) * light)
+                ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, 4.5, haze, haze, mut out)
+            }
+            for a in arcs {
+                if a.glow > grown { continue }
+                // Brightest at both ends, as if lit by the cities.
+                let k = std.f32.abs(a.glow - 0.5) * 2.0
+                let core = ink(hue, (0.40 + 0.58 * k * k) * light)
+                ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, if picked { 1.8f32 } else if m.tint is .Some(_) { 1.1f32 } else { 0.9f32 }, core, core, mut out)
+            }
+            // Follow the focus flight once, without keeping the globe awake after it settles.
+            if picked && !s.settings.reduce_motion && s.glide.flight_progress() is .Some(t) {
+                let dt = 1.0 / steps.to_f32()
                 for a in arcs {
-                    if a.glow > grown { continue }
-                    // Brightest at both ends, as if lit by the cities.
-                    let k = std.f32.abs(a.glow - 0.5) * 2.0
-                    let core = ink(hue, (0.40 + 0.58 * k * k) * light)
-                    ribbon(l.cx + a.x0, l.cy + a.y0, l.cx + a.x1, l.cy + a.y1, if picked { 1.8f32 } else if m.tint is .Some(_) { 1.1f32 } else { 0.9f32 }, core, core, mut out)
-                }
-                // Follow the focus flight once, without keeping the globe awake after it settles.
-                if picked && !s.settings.reduce_motion && s.glide.flight_progress() is .Some(t) {
-                    let dt = 1.0 / steps.to_f32()
-                    for a in arcs {
-                        if a.glow > grown || t > a.glow || t < a.glow - dt { continue }
-                        let k = 1.0 - (a.glow - t) / dt
-                        dot_at(l.cx + a.x0 + (a.x1 - a.x0) * k, l.cy + a.y0 + (a.y1 - a.y0) * k, 2.1, INK, around, mut out)
-                        break
-                    }
+                    if a.glow > grown || t > a.glow || t < a.glow - dt { continue }
+                    let k = 1.0 - (a.glow - t) / dt
+                    dot_at(l.cx + a.x0 + (a.x1 - a.x0) * k, l.cy + a.y0 + (a.y1 - a.y0) * k, 2.1, INK, around, mut out)
+                    break
                 }
             }
         }
@@ -354,6 +319,13 @@ fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Ve
     }
     if s.selected is .Some(q) {
         if l.at(q.lon, q.lat) is .Some(p) {
+            if !s.immersed && s.screen is .Overview && s.reveal > 0.0 {
+                let (x, y) = panel_origin(s, .Some(p), w, h)
+                let end = if s.panel_left { x + PLACE_W } else { x }
+                let t = reveal_curve(s.reveal / 0.58)
+                let dy = panel_edge(p.1 - 36.0, y + 24.0, y + 120.0) - p.1
+                hairline(p.0, p.1, p.0 + (end - p.0) * t, p.1 + dy * t, 1.6, ink(INK, 0.54 * t), mut out)
+            }
             for i in 0..32u64 {
                 let a = 0.19634954f32 * i.to_f32()
                 let b = a + 0.19634954f32
@@ -430,10 +402,10 @@ fn globe_panel(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, .. } => .Send(.Grab { x: e.x, y: e.y })
-        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: if l.flat { l.scale } else { l.radius } }) } else if s.immersed && s.now_ns - s.stirred_ns > 700_000_000 { .Send(.Stir) } else { .Pass }
+        .Move => if s.grab is .Some(_) { .Send(.Turn { x: e.x, y: e.y, radius: l.radius }) } else if s.immersed && s.now_ns - s.stirred_ns > 700_000_000 { .Send(.Stir) } else { .Pass }
         .Up { .. } => .Send(.Pick { spot: l.pick(e.x, e.y), hit: hit(l, marks, e.x, e.y) })
         .Cancel => .Send(.Drop)
-        .Wheel { dy, .. } => .Send(.Zoom { by: wheel_zoom(dy), about: .Some(app.Anchor { x: e.x - l.cx, y: e.y - l.cy, size: if l.flat { w.to_f64() } else { l.radius } }) })
+        .Wheel { dy, .. } => .Send(.Zoom { by: wheel_zoom(dy), about: .Some(app.Anchor { x: e.x - l.cx, y: e.y - l.cy, size: l.radius }) })
         _ => .Pass
     } }
 }
