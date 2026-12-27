@@ -2,14 +2,14 @@ namespace app
 
 fn run(mut g: app.Glide, from: globe.Camera, dt: f64, frames: u64) -> globe.Camera {
     let c = from
-    for _ in 0..frames { c = g.step(c, dt, false) }
+    for _ in 0..frames { c = g.step(c, dt) }
     c
 }
 
 test "a zoom eases to its target and lands on it at any frame rate" {
     for (dt, frames) in [(0.007f64, 200u64), (0.033f64, 45u64)] {
         let g = Glide { zoom: .Some(3.0) }
-        let first = g.step(globe.Camera {}, dt, false)
+        let first = g.step(globe.Camera {}, dt)
         assert first.zoom > 1.0 && first.zoom < 2.0
         assert run(mut g, first, dt, frames).zoom == 3.0 && !g.moving()
     }
@@ -56,23 +56,8 @@ test "a list scrolls by parts of a line and rests at its ends" {
     assert part_line(3.25, 30, 10) == 0.25 && part_line(20.0, 30, 10) == 0.0 && part_line(25.5, 30, 10) == 0.0 && part_line(2.5, 4, 10) == 0.0
 }
 
-test "zooming the flat map keeps the place under a pointer near its side" {
-    let from = globe.Camera { lon: 0.0, lat: 0.0 }
-    let g = Glide { zoom: .Some(1.5), anchor: .Some(Anchor { x: 600.0, y: 40.0, size: 1400.0 }) }
-    let .Some(was) = from.flat_pick(from.flat_scale(1400.0), 600.0, 40.0) else { assert false; return }
-    let to = run_flat(mut g, from)
-    let .Some(now) = to.flat_pick(to.flat_scale(1400.0), 600.0, 40.0) else { assert false; return }
-    assert std.f64.abs(short_way(now.0 - was.0)) < 0.5 && std.f64.abs(now.1 - was.1) < 0.5
-}
-
-fn run_flat(mut g: app.Glide, from: globe.Camera) -> globe.Camera {
-    let c = from
-    for _ in 0..300u64 { c = g.step(c, 0.007, true) }
-    c
-}
-
 test "ending all movement lands a waiting flight" {
     let g = Glide { flight: .Some(Flight { from: globe.Camera {}, to: globe.Camera { lon: 50.0, lat: 10.0 } }), east: 40.0 }
-    let c = g.finish(globe.Camera {}, false)
+    let c = g.finish(globe.Camera {})
     assert c.lon == 50.0 && c.lat == 10.0 && !g.moving()
 }
