@@ -461,7 +461,7 @@ fn selection(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) 
         })
         let (kx, ky) = place_key(p.lon, p.lat)
         v.col("card-${kx}-${ky}", ui.Box { w: .Fixed { pt: PLACE_W }, gap: 8.0, pad: ui.Insets.all(18.0), style: st }) { mut v =>
-            place(s, snap, p, PLACE_W - 36.0, mut v)
+            place(s, snap, p, PLACE_W - 36.0, h, mut v)
         }
         v.on_click(.Hold)
     }
@@ -491,7 +491,7 @@ fn divider(mut v: ui.View<app.Msg>, key: str) {
     v.col(key, ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 28.0 }, style: v.style(ui.Style { bg: .Some(rgb(0x34353A)) }) }) { mut v => () }
 }
 
-fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, mut v: ui.View<app.Msg>) {
+fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let here: Vec<u64> = []
     let apps: Map<str, u64> = Map.new()
     let distinct: u64 = 0
@@ -517,16 +517,20 @@ fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, mut v: ui.Vie
         cell(mut v, "country", first.iso, 22.0, 0x56B6FF)
         cell(mut v, "org", first.org, w - 30.0, 0xAAADB6)
     }
-    v.row("figures", ui.Box { h: .Fixed { pt: 58.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-        metric(mut v, "live", "${here.len()}", "Live connections")
-        divider(mut v, "d1")
-        metric(mut v, "apps", "${distinct}", "Known apps")
-        divider(mut v, "d2")
-        let distance = match s.home() { .Some(o) => "${std.f64.round(globe.distance_km((o.lon, o.lat), (p.lon, p.lat))).to_i64()}", .None => "–" }
-        metric(mut v, "distance", distance, "Approx. km")
+    // Reserve room for the paging controls below the connection list.
+    if h >= 376.0 {
+        v.row("figures", ui.Box { h: .Fixed { pt: 58.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+            metric(mut v, "live", "${here.len()}", "Live connections")
+            divider(mut v, "d1")
+            metric(mut v, "apps", "${distinct}", "Known apps")
+            divider(mut v, "d2")
+            let distance = match s.home() { .Some(o) => "${std.f64.round(globe.distance_km((o.lon, o.lat), (p.lon, p.lat))).to_i64()}", .None => "–" }
+            metric(mut v, "distance", distance, "Approx. km")
+        }
     }
+    let page_size: u64 = if h < 280.0 { 1 } else if h < 310.0 { 2 } else { 3 }
     let start = if s.place_start < here.len() { s.place_start } else { 0u64 }
-    let end = if start + 3 < here.len() { start + 3 } else { here.len() }
+    let end = if start + page_size < here.len() { start + page_size } else { here.len() }
     for n in start..end {
         let r = snap.rows[here[n]]
         let st = v.style(ui.Style { bg: .Some(rgb(0x202125)), hover_bg: .Some(rgb(0x2C2E34)), radius: 8.0 })
@@ -537,7 +541,7 @@ fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, mut v: ui.Vie
         }
         if !s.closing { v.on_click(.Select { id: r.id }) }
     }
-    if here.len() > 3 {
+    if here.len() > page_size {
         v.row("pages", ui.Box { align: .Center, justify: .SpaceBetween, h: .Fixed { pt: 24.0 } }) { mut v =>
             say(mut v, "range", "${start + 1}–${end} of ${here.len()}", 11.5, MUTED)
             let next = if end == here.len() { 0u64 } else { end }
