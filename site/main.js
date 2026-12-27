@@ -42,11 +42,14 @@ function hitTest(x, y, width) {
   const r = width * .4, c = width / 2
   const sa = Math.sin(lon * RAD), ca = Math.cos(lon * RAD)
   const sb = Math.sin(lat * RAD), cb = Math.cos(lat * RAD)
-  return arcs.find((a) => {
+  let nearest = null, distance = 23
+  for (const a of arcs) {
     const p = a.end, f = p[0] * ca + p[1] * sa
     const depth = f * cb + p[2] * sb
-    return depth > 0 && Math.hypot(c + r * (p[1] * ca - p[0] * sa) - x, c - r * (p[2] * cb - f * sb) - y) < 23
-  }) ?? null
+    const d = Math.hypot(c + r * (p[1] * ca - p[0] * sa) - x, c - r * (p[2] * cb - f * sb) - y)
+    if (depth > 0 && d < distance) { nearest = a; distance = d }
+  }
+  return nearest
 }
 
 const canvas = $('globe')
