@@ -38,6 +38,11 @@ function route(a, b) {
 const start = unit(...home)
 const arcs = CITIES.map(([name, lon, lat], i) => ({ name, end: unit(lon, lat), path: route(start, unit(lon, lat)), born: 400 + i * 260 }))
 
+function visible(p) {
+  const angle = lon * RAD, tilt = lat * RAD
+  return (p[0] * Math.cos(angle) + p[1] * Math.sin(angle)) * Math.cos(tilt) + p[2] * Math.sin(tilt) > 0
+}
+
 function hitTest(x, y, width) {
   const r = width * .4, c = width / 2
   const sa = Math.sin(lon * RAD), ca = Math.cos(lon * RAD)
@@ -223,7 +228,12 @@ canvas.addEventListener('pointercancel', drop)
 canvas.addEventListener('pointerleave', () => { mouse = null; wake() })
 canvas.addEventListener('keydown', (e) => {
   const step = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[e.key]
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(nearby || arcs.find((a) => { const q = a.end; return q[0] * Math.cos(lon * RAD) + q[1] * Math.sin(lon * RAD) > .25 })); return }
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    const target = nearby && visible(nearby.end) ? nearby : arcs.find((a) => visible(a.end))
+    if (target) select(target)
+    return
+  }
   if (e.key === 'Escape' && selected) { e.preventDefault(); select(selected); return }
   if (!step) return
   e.preventDefault()
