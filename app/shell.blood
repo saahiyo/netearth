@@ -529,7 +529,7 @@ fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, h: f32, mut v
         }
     }
     let page_size: u64 = if h < 280.0 { 1 } else if h < 310.0 { 2 } else { 3 }
-    let start = if s.place_start < here.len() { s.place_start } else { 0u64 }
+    let start = if s.place_start < here.len() { s.place_start / page_size * page_size } else { 0u64 }
     let end = if start + page_size < here.len() { start + page_size } else { here.len() }
     for n in start..end {
         let r = snap.rows[here[n]]
