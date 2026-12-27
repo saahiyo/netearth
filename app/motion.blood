@@ -6,8 +6,7 @@ namespace app
 @derive(Copy)
 pub struct Flight { from: globe.Camera, to: globe.Camera, gone_s: f64 = 0.0 }
 
-/// The point a zoom keeps still, from the map's centre. `size` is the unzoomed globe's radius, or
-/// the window's width on the flat map.
+/// The point a zoom keeps still, from the map's centre. `size` is the unzoomed globe's radius.
 @derive(Copy, Eq)
 pub struct Anchor { pub x: f32, pub y: f32, pub size: f64 }
 
@@ -33,6 +32,10 @@ pub fn Glide.moving(g: app.Glide) -> bool {
     g.flight is .Some(_) || g.zoom is .Some(_) || g.east != 0.0 || g.north != 0.0
 }
 
+fn Glide.flight_progress(g: app.Glide) -> Option<f32> {
+    if g.flight is .Some(f) { .Some((f.gone_s / FLIGHT_S).to_f32()) } else { .None }
+}
+
 fn held(v: f64, most: f64) -> f64 { if v > most { most } else if v < 0.0 - most { 0.0 - most } else { v } }
 
 fn short_way(d: f64) -> f64 { if d > 180.0 { d - 360.0 } else if d < -180.0 { d + 360.0 } else { d } }
@@ -52,14 +55,14 @@ pub fn Glide.stop(mut g: app.Glide) {
 }
 
 /// Ends all movement at once, where a flight or zoom was heading.
-pub fn Glide.finish(mut g: app.Glide, cam: globe.Camera, flat: bool) -> globe.Camera {
+pub fn Glide.finish(mut g: app.Glide, cam: globe.Camera) -> globe.Camera {
     g.east = 0.0
     g.north = 0.0
-    g.step(cam, 10.0, flat)
+    g.step(cam, 10.0)
 }
 
 /// The camera `dt` seconds later.
-pub fn Glide.step(mut g: app.Glide, cam: globe.Camera, dt: f64, flat: bool) -> globe.Camera {
+pub fn Glide.step(mut g: app.Glide, cam: globe.Camera, dt: f64) -> globe.Camera {
     let c = cam
     if g.flight is .Some(f) {
         let gone = f.gone_s + dt
@@ -76,23 +79,19 @@ pub fn Glide.step(mut g: app.Glide, cam: globe.Camera, dt: f64, flat: bool) -> g
     if g.zoom is .Some(to) {
         let next = c.zoom + (to - c.zoom) * (1.0 - std.f64.exp(0.0 - ZOOM_RATE * dt))
         if std.f64.abs(next / to - 1.0) < 0.0015 { next = to; g.zoom = .None }
-        c = match g.anchor { .Some(a) => zoomed_about(c, next, a, flat), .None => c.zoomed(next / c.zoom) }
+        c = match g.anchor { .Some(a) => zoomed_about(c, next, a), .None => c.zoomed(next / c.zoom) }
     }
     c
 }
 
-fn under(c: globe.Camera, a: app.Anchor, flat: bool) -> Option<(f64, f64)> {
-    if flat { c.flat_pick(c.flat_scale(a.size), a.x, a.y) } else { c.pick(a.size, a.x, a.y) }
-}
-
 /// Zooms while the place under the anchor stays there, as far as the poles allow.
-pub fn zoomed_about(c: globe.Camera, zoom: f64, a: app.Anchor, flat: bool) -> globe.Camera {
+pub fn zoomed_about(c: globe.Camera, zoom: f64, a: app.Anchor) -> globe.Camera {
     let next = c.zoomed(zoom / c.zoom)
-    let .Some(was) = under(c, a, flat) else { return next }
+    let .Some(was) = c.pick(a.size, a.x, a.y) else { return next }
     // Near a pole or the globe's edge a small zoom would swing the view far round.
-    let most = if flat { 360.0 } else { 30.0 * std.f64.abs(next.zoom / c.zoom - 1.0) }
+    let most = 30.0 * std.f64.abs(next.zoom / c.zoom - 1.0)
     for _ in 0..3u64 {
-        let .Some(now) = under(next, a, flat) else { return next }
+        let .Some(now) = next.pick(a.size, a.x, a.y) else { return next }
         next = next.moved(held(short_way(was.0 - now.0), most), held(was.1 - now.1, most))
     }
     next

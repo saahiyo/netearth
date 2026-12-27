@@ -1,0 +1,36 @@
+/// The applications chosen to show on their own, each with a colour. Pure.
+namespace app
+
+/// Colours for chosen applications, picked to stay apart on the dark globe.
+pub const TINTS: [u32; 8] = [0x3D8BFF, 0xFF9F45, 0x3DDC97, 0xFF6FB5, 0xA78BFA, 0xFFD84D, 0x35D6ED, 0xFF6B5E]
+
+@derive(Eq, Show)
+pub struct Pick { pub app: str, pub tint: u64 }
+
+/// Chooses `name`, or lets it go. It keeps its colour while others come and go.
+pub fn toggle_pick(mut picks: Vec<app.Pick>, name: str) {
+    for i in 0..picks.len() {
+        if picks[i].app == name { let _ = picks.remove(i) ?? Pick { app: "", tint: 0 }; return }
+    }
+    // The colour fewest others use, so colours repeat only once all are taken.
+    let best: u64 = 0
+    let least = picks.len() + 1
+    for t in 0..TINTS.len() {
+        let n: u64 = 0
+        for p in picks { if p.tint == t { n += 1 } }
+        if n < least { least = n; best = t }
+    }
+    picks.push(Pick { app: name.clone(), tint: best })
+}
+
+pub fn tint_of(picks: [app.Pick], name: str) -> Option<u64> {
+    for p in picks { if p.app == name { return .Some(p.tint) } }
+    .None
+}
+
+pub fn tint_ink(tint: Option<u64>, plain: u32) -> u32 { match tint { .Some(t) => TINTS[t], .None => plain } }
+
+/// Whether the search and the chosen applications let a connection show.
+pub fn State.shows(s: app.State, r: app.Row) -> bool {
+    r.matches(s.query) && (s.picks.is_empty() || tint_of(s.picks, r.process) is .Some(_))
+}

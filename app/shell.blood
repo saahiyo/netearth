@@ -59,23 +59,47 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
         // Other screens open over the globe, which stays until they cover it.
         let paged = ease(s, mut v, "paged", if s.screen is .Overview { 0.0 } else { 1.0 }, ui.motion.REFLOW)
         let open = ease(s, mut v, "drawer", if s.drawer { 1.0 } else { 0.0 }, ui.motion.REFLOW)
-        let flat = ease(s, mut v, "flat", if s.settings.flat { 1.0 } else { 0.0 }, ui.motion.REFLOW)
-        let heat = ease(s, mut v, "heat", if s.settings.heat { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+        let calm = ease(s, mut v, "calm", if s.immersed { 1.0 } else { 0.0 }, ui.motion.REFLOW)
         if paged < 1.0 {
-            overview(s, Look { flat: flat > 0.5, heat, lift: 90.0 * open, swell: 1.0 + 0.10 * paged.to_f64() }, open, paged, w, h, mut v)
+            let swell = 1.0 + 0.10 * paged.to_f64() + 0.025 * calm.to_f64()
+            overview(s, Look { lift: 90.0 * open, swell }, open, if calm > paged { calm } else { paged }, w, h, mut v)
         }
-        // The globe and the flat map swap behind a brief dip to the background.
-        let veil = if s.screen is .Overview && paged == 0.0 { 1.0 - std.f32.abs(flat * 2.0 - 1.0) } else { paged }
-        if veil > 0.0 && veil < 1.0 || paged > 0.0 {
-            v.col("veil", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(BG, veil)), transition: .Snap }) }) { mut v =>
+        if paged > 0.0 {
+            v.col("veil", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(BG, paged)), transition: .Snap }) }) { mut v =>
                 let sky: Vec<ui.engine.TriInst> = []
-                stars(w, h, mut sky)
+                stars(s, w, h, .None, mut sky)
                 v.tris(sky)
             }
         }
         if !(s.screen is .Overview) { page(s, w, h, mut v) }
-        brand(s, mut v)
-        top_bar(s, w, mut v)
+        if calm < 1.0 {
+            brand(s, -190.0 * calm, mut v)
+            top_bar(s, w, -60.0 * calm, mut v)
+        }
+        if s.immersed { immersed(s, w, h, mut v) }
+        if s.settings.perf && !s.immersed { readout(s, w, mut v) }
+        // Typing in the search field comes first, so these letters still work there.
+        v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods {}, .Immerse)
+        if s.immersed { v.key(ui.KeyIn.Escape, ui.Mods {}, .Immerse) }
+        else if s.selected is .Some(_) || s.row is .Some(_) { v.key(ui.KeyIn.Escape, ui.Mods {}, .Deselect) }
+    }
+}
+
+/// The way back, shown while the pointer moves, and the credit the location data asks for.
+fn immersed(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
+    let near = ease(s, mut v, "near", if s.now_ns - s.stirred_ns < 3_000_000_000 { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    if near > 0.0 {
+        v.col("leave", spot(w - 164.0 - EDGE, 18.0 - 60.0 * (1.0 - near))) { mut v => pill(mut v, "exit", "Exit full screen · Esc", 164.0, 34.0, false, .Immerse) }
+    }
+    v.col("credit", spot(0.0, h - 24.0)) { mut v =>
+        v.text_box("t", "Locations by DB-IP (db-ip.com) · Lines are not routes.", .Fixed { pt: w }, .Fixed { pt: 14.0 }, v.style(ui.Style { color: .Some(rgb(0x5A6070)), font: ui.Font.aligned(10.5, ui.FACE_REGULAR, .Center) }))
+    }
+}
+
+/// What NetEarth is using, measured over the last second.
+fn readout(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
+    v.col("perf", spot(0.0, 26.0)) { mut v =>
+        v.text_box("t", s.meter.text(), .Fixed { pt: w }, .Fixed { pt: 18.0 }, v.style(ui.Style { color: .Some(rgb(GLOW)), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) }))
     }
 }
 
@@ -89,7 +113,7 @@ fn overview(s: app.State, look: Look, open: f32, paged: f32, w: f32, h: f32, mut
         controls(s, w, h + 80.0 * away, mut v)
     }
     if open > 0.0 { drawer(s, w, h + (DRAWER_H + EDGE + 10.0) * (if paged > 1.0 - open { paged } else { 1.0 - open }), mut v) }
-    if !(s.screen is .Overview) { return }
+    if !(s.screen is .Overview) || s.immersed { return }
     selection(s, look, w, h, mut v)
     notice(s, w, mut v)
 }
@@ -113,19 +137,19 @@ fn page(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
             }
         }
     }
-    if s.row is .Some(_) && !(s.screen is .Settings) { selection(s, Look { flat: s.settings.flat, heat: 0.0, lift: 0.0, swell: 1.0 }, w, h, mut v) }
+    if s.row is .Some(_) && !(s.screen is .Settings) { selection(s, Look { lift: 0.0, swell: 1.0 }, w, h, mut v) }
 }
 
 fn place_in_menu(screen: app.Screen) -> u64 {
     match screen { .Overview => 0, .Connections => 1, .Processes => 2, .Countries => 3, .Networks => 4, .History => 5, .Settings => 6 }
 }
 
-fn brand(s: app.State, mut v: ui.View<app.Msg>) {
+fn brand(s: app.State, dx: f32, mut v: ui.View<app.Msg>) {
     let at = ease(s, mut v, "menu", place_in_menu(s.screen).to_f32(), ui.motion.MORPH)
-    v.col("here", spot(8.0, 67.0 + 28.0 * at)) { mut v =>
+    v.col("here", spot(8.0 + dx, 67.0 + 28.0 * at)) { mut v =>
         v.col("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(rgb(ACCENT)), radius: 1.5 }) }) { mut _v => () }
     }
-    v.col("brand", spot(EDGE, 18.0)) { mut v =>
+    v.col("brand", spot(EDGE + dx, 18.0)) { mut v =>
         v.row("mark", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, gap: 10.0, align: .Center }) { mut v =>
             v.col("logo", ui.Box.fixed(28.0, 28.0)) { mut v => v.tris(logo_tris(28.0)) }
             say(mut v, "name", "NetEarth", 17.0, INK)
@@ -151,9 +175,9 @@ fn nav(s: app.State, mut v: ui.View<app.Msg>, key: str, label: str, screen: app.
     v.button_box(key, label, .Fill, .Fixed { pt: 28.0 }, st, .Show { screen })
 }
 
-fn top_bar(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
+fn top_bar(s: app.State, w: f32, dy: f32, mut v: ui.View<app.Msg>) {
     let field_w = if w > 1200.0 { 300.0f32 } else { 220.0f32 }
-    v.col("top", spot(w - field_w - 132.0 - EDGE, 18.0)) { mut v =>
+    v.col("top", spot(w - field_w - 132.0 - EDGE, 18.0 + dy)) { mut v =>
         v.row("bar", ui.Box { w: .Hug, h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center }) { mut v =>
             let field = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x15171E, 0.95)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 17.0, color: .Some(rgb(INK)), font: ui.Font.sized(12.5, ui.FACE_REGULAR), pad: ui.Insets.xy(16.0, 0.0) })
             v.field("search", "Search app, address or country", s.query, ui.FieldSpec { w: .Fixed { pt: field_w }, h: .Fixed { pt: 34.0 }, style: field }, { move t => .Query { text: t } })
@@ -187,19 +211,18 @@ fn link(mut v: ui.View<app.Msg>, key: str, label: str, w: f32, size: f32, on: bo
 
 fn controls(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let narrow = w < TOTALS_FROM
-    let bar_w: f32 = if narrow { 428.0 } else { 372.0 }
+    let bar_w: f32 = if narrow { 360.0 } else { 304.0 }
     v.col("controls", spot(if narrow { w - bar_w - EDGE } else { (w - bar_w) * 0.5 }, h - 70.0)) { mut v =>
         v.row("bar", ui.Box { w: .Fixed { pt: bar_w }, h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets.xy(4.0, 0.0), style: card(mut v, 18.0) }) { mut v =>
             control(mut v, "out", "−", 36.0, false, .Zoom { by: 0.7, about: .None })
             control(mut v, "in", "+", 36.0, false, .Zoom { by: 1.43, about: .None })
             control(mut v, "reset", "Reset", 58.0, false, .ResetView)
-            control(mut v, "flat", if s.settings.flat { "Globe" } else { "Flat map" }, 74.0, false, .ToggleFlat)
-            control(mut v, "heat", "Heatmap", 74.0, s.settings.heat, .ToggleHeat)
             control(mut v, "home", "My location", 86.0, s.placing, .PlaceHome)
+            control(mut v, "immerse", "Full screen", 80.0, false, .Immerse)
             if narrow { control(mut v, "table", "Table", 56.0, false, .ToggleTable) }
         }
         v.col("fine", ui.Box { w: .Fixed { pt: bar_w }, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.text_box("t", "Approximate locations by DB-IP (db-ip.com). Lines are not routes.", .Fill, .Fixed { pt: 14.0 }, v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(10.5, ui.FACE_REGULAR, .Center) }))
+            v.text_box("t", "Locations by DB-IP (db-ip.com) · Lines are not routes.", .Fill, .Fixed { pt: 14.0 }, v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(10.5, ui.FACE_REGULAR, .Center) }))
         }
     }
 }
@@ -254,6 +277,7 @@ fn live_block(s: app.State, mut v: ui.View<app.Msg>) {
                 link(mut v, "apps", "Apps", 44.0, 14.0, s.tab is .Apps, .Tab { tab: .Apps })
                 link(mut v, "countries", "Countries", 76.0, 14.0, s.tab is .Countries, .Tab { tab: .Countries })
                 link(mut v, "recent", "Recent", 60.0, 14.0, s.tab is .Recent, .Tab { tab: .Recent })
+                if !s.picks.is_empty() { link(mut v, "clear", "Clear ${s.picks.len()}", 70.0, 12.0, false, .ClearApps) }
             }
             v.col("under", ui.Box { h: .Fixed { pt: 30.0 }, pad: ui.Insets { left: x, top: 27.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.col("bar", ui.Box { w: .Fixed { pt: long }, h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(rgb(ACCENT)), radius: 1.0 }) }) { mut _v => () }
@@ -261,8 +285,8 @@ fn live_block(s: app.State, mut v: ui.View<app.Msg>) {
         }
         v.col("list-${key}", ui.Box { style: v.style(arriving(s, ui.Style {}, 8.0)) }) { mut v =>
             match s.tab {
-                .Apps => ranked(s, group(live_rows(snap), { r => r.process.clone() }), mut v)
-                .Countries => ranked(s, group(live_rows(snap), { r => r.country.clone() }), mut v)
+                .Apps => ranked(s, chosen_first(s.picks, group(live_rows(snap), { r => r.process.clone() })), true, mut v)
+                .Countries => ranked(s, group(live_rows(snap), { r => r.country.clone() }), false, mut v)
                 .Recent => recent(snap, mut v)
             }
         }
@@ -272,20 +296,31 @@ fn live_block(s: app.State, mut v: ui.View<app.Msg>) {
 const LIST_ROWS: u64 = 4
 const LIST_H: f32 = 28.0
 
-/// The four largest groups on a branching line. Clicking one filters the globe by it.
-fn ranked(s: app.State, groups: Vec<app.Group>, mut v: ui.View<app.Msg>) {
+/// Chosen applications lead the list, so they can always be let go.
+fn chosen_first(picks: [app.Pick], groups: Vec<app.Group>) -> Vec<app.Group> {
+    let out: Vec<app.Group> = []
+    for on in [true, false] {
+        for g in groups { if (tint_of(picks, g.name) is .Some(_)) == on { out.push(g.clone()) } }
+    }
+    out
+}
+
+/// The four largest groups on a branching line. Clicking one shows it alone on the globe;
+/// several applications can be on at once, each in its colour.
+fn ranked(s: app.State, groups: Vec<app.Group>, apps: bool, mut v: ui.View<app.Msg>) {
     let n = if groups.len() < LIST_ROWS { groups.len() } else { LIST_ROWS }
     v.stack("list", ui.Box { h: .Fixed { pt: LIST_H * LIST_ROWS.to_f32() } }) { mut v =>
         v.col("tree", ui.Box.fixed(BLOCK_W, LIST_H * LIST_ROWS.to_f32())) { mut v => v.tris(branch(n)) }
         v.col("rows", ui.Box { pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             for i in 0..n {
                 let g = groups[i]
-                let on = s.query == exactly(g.name)
+                let tint = if apps { tint_of(s.picks, g.name) } else { Option<u64>.None }
+                let on = tint is .Some(_) || !apps && s.query == exactly(g.name)
                 v.row_ix(i, ui.Box { h: .Fixed { pt: LIST_H }, align: .Center, justify: .SpaceBetween }) { mut v =>
-                    cell(mut v, "n", g.name, 216.0, if on || i == 0 && s.query.is_empty() { INK } else { MUTED })
-                    right(mut v, "c", "${g.count}", 56.0, if on { GLOW } else { MUTED })
+                    cell(mut v, "n", g.name, 216.0, if tint is .Some(_) { tint_ink(tint, INK) } else if on || i == 0 && s.query.is_empty() && s.picks.is_empty() { INK } else { MUTED })
+                    right(mut v, "c", "${g.count}", 56.0, if on { tint_ink(tint, GLOW) } else { MUTED })
                 }
-                v.on_click(.Focus { name: g.name.clone() })
+                v.on_click(if apps { .PickApp { name: g.name.clone() } } else { .Focus { name: g.name.clone() } })
             }
         }
     }
@@ -385,12 +420,25 @@ fn table_bar(s: app.State, mut v: ui.View<app.Msg>) {
     }
 }
 
+fn detail_style(s: app.State, mut v: ui.View<app.Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(0x191A1E)), radius: 20.0, fade_exit: !s.settings.reduce_motion
+        shadow_blur: 20.0, shadow_dy: 8.0, shadow_alpha: 0.48, clip_children: true
+        fade_enter: !s.settings.reduce_motion, enter_dy: if s.settings.reduce_motion { 0.0 } else { 10.0 }
+        transition: if s.settings.reduce_motion { .Snap } else { .Curve(ui.motion.GLIDE.enter) }
+    })
+}
+
+fn panel_edge(value: f32, low: f32, high: f32) -> f32 {
+    if value < low || high < low { low } else if value > high { high } else { value }
+}
+
 /// The card for the selected connection or place.
 fn selection(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let .Some(snap) = s.snap else { return }
     if s.row is .Some(id) {
-        v.col("chosen", entering(s, mut v, spot(w - 300.0 - EDGE, 68.0))) { mut v =>
-            let st = v.style(arriving(s, ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 16.0, clip_children: true }, 14.0))
+        v.col("chosen-row", spot(panel_edge(w - 300.0 - EDGE, EDGE, w), 68.0)) { mut v =>
+            let st = detail_style(s, mut v)
             v.col("card-${id}", ui.Box { w: .Fixed { pt: 300.0 }, gap: 9.0, pad: ui.Insets.all(18.0), style: st }) { mut v =>
                 for r in snap.rows { if r.id == id { connection(r, mut v); return } }
                 say(mut v, "gone", "This connection is no longer in the history.", 12.0, MUTED)
@@ -401,53 +449,111 @@ fn selection(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) 
         return
     }
     let .Some(p) = s.selected else { return }
-    let card_w: f32 = 244.0
-    // Beside its marker, or under the search bar while that is out of sight.
-    let (x, y) = match lens(s, look, w, h).at(p.lon, p.lat) {
-        .Some(q) => (if q.0 + 24.0 + card_w + EDGE > w { q.0 - 24.0 - card_w } else { q.0 + 24.0 }, if q.1 < 160.0 { 76.0f32 } else { q.1 - 84.0 })
-        .None => (w - card_w - EDGE, 76.0f32)
-    }
-    v.col("chosen", entering(s, mut v, spot(x, y))) { mut v =>
-        let st = v.style(arriving(s, ui.Style { bg: .Some(ui.Color.from_rgb(PANEL, 1.0)), border: .Some(ui.Color.from_rgb(ACCENT, 0.75)), border_w: 1.0, radius: 16.0, clip_children: true }, 14.0))
+    let anchor = lens(s, look, w, h).at(p.lon, p.lat)
+    let (x, y) = panel_origin(s, anchor, w, h)
+    let t = reveal_curve((s.reveal - 0.39) / 0.61)
+    if t == 0.0 { return }
+    let shift = (1.0 - t) * 18.0
+    v.col("chosen-place", spot(x + (if s.panel_left { shift } else { -shift }), y + shift * 0.6)) { mut v =>
+        let st = v.style(ui.Style {
+            bg: .Some(rgb(0x191A1E)), radius: 20.0, opacity: t, transition: .Snap
+            shadow_blur: 26.0, shadow_dy: 10.0, shadow_alpha: 0.38, clip_children: true
+        })
         let (kx, ky) = place_key(p.lon, p.lat)
-        v.col("card-${kx}-${ky}", ui.Box { w: .Fixed { pt: card_w }, gap: 6.0, pad: ui.Insets.all(16.0), style: st }) { mut v => place(s, snap, p, card_w - 32.0, mut v) }
+        v.col("card-${kx}-${ky}", ui.Box { w: .Fixed { pt: PLACE_W }, gap: 8.0, pad: ui.Insets.all(18.0), style: st }) { mut v =>
+            place(s, snap, p, PLACE_W - 36.0, h, mut v)
+        }
         v.on_click(.Hold)
     }
 }
 
-fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, mut v: ui.View<app.Msg>) {
+const PLACE_W: f32 = 340.0
+
+fn reveal_curve(t: f32) -> f32 {
+    let a = 1.0 - panel_edge(t, 0.0, 1.0)
+    1.0 - a * a * a
+}
+
+fn panel_origin(s: app.State, anchor: Option<(f32, f32)>, w: f32, h: f32) -> (f32, f32) {
+    let .Some(q) = anchor else { return (w - PLACE_W - EDGE, 76.0f32) }
+    let left = if s.panel_left { q.0 - 48.0 - PLACE_W } else { q.0 + 48.0 }
+    (panel_edge(left, EDGE, w - PLACE_W - EDGE), panel_edge(q.1 - 198.0, 76.0, h - 368.0))
+}
+
+fn metric(mut v: ui.View<app.Msg>, key: str, value: str, label: str) {
+    v.col(key, ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+        say(mut v, "value", value, 22.0, INK)
+        say(mut v, "label", label, 11.5, MUTED)
+    }
+}
+
+fn divider(mut v: ui.View<app.Msg>, key: str) {
+    v.col(key, ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 28.0 }, style: v.style(ui.Style { bg: .Some(rgb(0x34353A)) }) }) { mut v => () }
+}
+
+fn place(s: app.State, snap: app.Snapshot, p: app.Spotted, w: f32, h: f32, mut v: ui.View<app.Msg>) {
     let here: Vec<u64> = []
+    let apps: Map<str, u64> = Map.new()
+    let distinct: u64 = 0
     for i in 0..snap.live {
-        let .Some(q) = snap.rows[i].place else { continue }
-        if place_key(q.0, q.1) == place_key(p.lon, p.lat) { here.push(i) }
-    }
-    v.row("title", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-        let name = if here.is_empty() { "No live connections" } else { let r = snap.rows[here[0]]; if r.city.is_empty() { r.country.clone() } else { r.city[..r.city.find(" (") ?? r.city.len()].clone() } }
-        v.text_box("name", name, .Fixed { pt: w - 50.0 }, .Fixed { pt: 20.0 }, v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(15.0, ui.FACE_REGULAR) }))
-        if !here.is_empty() {
-            let badge = v.style(ui.Style { bg: .Some(rgb(0x10284F)), radius: 6.0, color: .Some(rgb(GLOW)), font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Center) })
-            v.text_box("iso", snap.rows[here[0]].iso, .Fixed { pt: 32.0 }, .Fixed { pt: 20.0 }, badge)
+        let r = snap.rows[i]
+        let .Some(q) = r.place else { continue }
+        if place_key(q.0, q.1) != place_key(p.lon, p.lat) || !s.shows(r) { continue }
+        here.push(i)
+        if !r.process.is_empty() && apps.lookup(r.process) is .None {
+            apps.insert(r.process.clone(), i)
+            distinct += 1
         }
     }
-    if !here.is_empty() { cell(mut v, "org", snap.rows[here[0]].org, w, MUTED) }
-    v.row("figures", ui.Box { h: .Fixed { pt: 34.0 }, align: .Baseline, justify: .SpaceBetween }) { mut v =>
-        v.row("n", ui.Box { w: .Hug, gap: 4.0, align: .Baseline }) { mut v =>
-            say(mut v, "n", "${here.len()}", 24.0, INK)
-            say(mut v, "u", "live", 12.0, MUTED)
-        }
-        if s.home() is .Some(o) { say(mut v, "km", "≈ ${std.f64.round(globe.distance_km((o.lon, o.lat), (p.lon, p.lat))).to_i64()} km", 12.0, MUTED) }
+    v.row("title", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+        let name = if here.is_empty() { "No matching connections" } else { let r = snap.rows[here[0]]; if r.city.is_empty() { r.country.clone() } else { r.city[..r.city.find(" (") ?? r.city.len()].clone() } }
+        v.text_box("name", name, .Fixed { pt: w - 38.0 }, .Fixed { pt: 24.0 }, v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(18.0, ui.FACE_MEDIUM) }))
+        let close = v.style(ui.Style { radius: 14.0, bg: .Some(rgb(0x292A2F)), hover_bg: .Some(rgb(0x393A40)), color: .Some(rgb(INK)), font: ui.Font.aligned(17.0, ui.FACE_REGULAR, .Center) })
+        v.button_box("back", "×", .Fixed { pt: 28.0 }, .Fixed { pt: 28.0 }, close, .Deselect)
     }
-    for n in 0..here.len() {
-        if n >= 4 { say(mut v, "more", "and ${here.len() - 4} more", 11.5, MUTED); break }
+    if here.is_empty() { return }
+    let first = snap.rows[here[0]]
+    v.row("network", ui.Box { gap: 8.0, align: .Center, h: .Fixed { pt: 18.0 } }) { mut v =>
+        cell(mut v, "country", first.iso, 22.0, 0x56B6FF)
+        cell(mut v, "org", first.org, w - 30.0, 0xAAADB6)
+    }
+    // Reserve room for the paging controls below the connection list.
+    if h >= 376.0 {
+        v.row("figures", ui.Box { h: .Fixed { pt: 58.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+            metric(mut v, "live", "${here.len()}", "Live connections")
+            divider(mut v, "d1")
+            metric(mut v, "apps", "${distinct}", "Known apps")
+            divider(mut v, "d2")
+            let distance = match s.home() { .Some(o) => "${std.f64.round(globe.distance_km((o.lon, o.lat), (p.lon, p.lat))).to_i64()}", .None => "–" }
+            metric(mut v, "distance", distance, "Approx. km")
+        }
+    }
+    let page_size: u64 = if h < 280.0 { 1 } else if h < 310.0 { 2 } else { 3 }
+    let start = if s.place_start < here.len() { s.place_start / page_size * page_size } else { 0u64 }
+    let end = if start + page_size < here.len() { start + page_size } else { here.len() }
+    for n in start..end {
         let r = snap.rows[here[n]]
-        v.row_ix(r.id, ui.Box { h: .Fixed { pt: 22.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-            cell(mut v, "a", if r.process.is_empty() { "Unknown process" } else { r.process.clone() }, w - 76.0, INK)
-            right(mut v, "b", if r.down_bps is .None { r.proto.clone() } else { rate_text(r.down_bps) }, 72.0, MUTED)
+        let st = v.style(ui.Style { bg: .Some(rgb(0x202125)), hover_bg: .Some(rgb(0x2C2E34)), radius: 8.0 })
+        v.row_ix(r.id, ui.Box { h: .Fixed { pt: 26.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center, justify: .SpaceBetween, style: st }) { mut v =>
+            cell(mut v, "a", if r.process.is_empty() { "Unknown" } else { r.process.clone() }, 104.0, tint_ink(tint_of(s.picks, r.process), INK))
+            cell(mut v, "port", local_port(r.local), 48.0, MUTED)
+            right(mut v, "b", r.remote, w - 174.0, 0xAAADB6)
         }
-        v.on_click(.Select { id: r.id })
+        if !s.closing { v.on_click(.Select { id: r.id }) }
     }
-    if p.merged > 0 { say(mut v, "merged", "${p.merged} more nearby. Zoom in to separate.", 11.5, GLOW) }
-    link(mut v, "back", "Close", 60.0, 12.0, false, .Deselect)
+    if here.len() > page_size {
+        v.row("pages", ui.Box { align: .Center, justify: .SpaceBetween, h: .Fixed { pt: 24.0 } }) { mut v =>
+            say(mut v, "range", "${start + 1}–${end} of ${here.len()}", 11.5, MUTED)
+            let next = if end == here.len() { 0u64 } else { end }
+            link(mut v, "next", if next == 0 { "First" } else { "Next" }, 48.0, 12.0, true, .PlacePage { start: next })
+        }
+    }
+}
+
+fn local_port(address: str) -> str {
+    let port = ""
+    for part in address.split(":") { port = part.clone() }
+    if port == address { "" } else { ":${port}" }
 }
 
 fn group_screen(s: app.State, title: str, key: fn(app.Row) -> str, w: f32, h: f32, mut v: ui.View<app.Msg>) {
@@ -464,11 +570,12 @@ fn group_screen(s: app.State, title: str, key: fn(app.Row) -> str, w: f32, h: f3
             let (line_h, low) = line_box(34.0, if i == first { gone } else { 0.0 })
             let g = groups[i]
             v.row_ix(i, ui.Box { h: .Fixed { pt: line_h }, gap: 12.0, align: .End, style: v.style(ui.Style { pad: low, clip_children: true }) }) { mut v =>
-                cell(mut v, "name", g.name, w - 392.0, INK)
+                cell(mut v, "name", g.name, w - 392.0, if s.screen is .Processes { tint_ink(tint_of(s.picks, g.name), INK) } else { INK })
                 cell(mut v, "count", if g.count == 1 { "1 connection" } else { "${g.count} connections" }, 120.0, MUTED)
                 cell(mut v, "down", "↓ ${rate_text(g.down_bps)}", 100.0, INK)
                 cell(mut v, "up", "↑ ${rate_text(g.up_bps)}", 100.0, INK)
             }
+            if s.screen is .Processes && g.name != "Unavailable" { v.on_click(.PickApp { name: g.name.clone() }) }
         }
     }
     let most = if groups.len() > fit { groups.len() - fit } else { 0 }
@@ -482,7 +589,7 @@ fn group_screen(s: app.State, title: str, key: fn(app.Row) -> str, w: f32, h: f3
 fn shown_groups(s: app.State, key: fn(app.Row) -> str) -> Vec<app.Group> {
     let rows: Vec<app.Row> = []
     if s.snap is .Some(snap) {
-        for i in 0..snap.live { if snap.rows[i].matches(s.query) { rows.push(snap.rows[i].clone()) } }
+        for i in 0..snap.live { if (if s.screen is .Processes { snap.rows[i].matches(s.query) } else { s.shows(snap.rows[i]) }) { rows.push(snap.rows[i].clone()) } }
     }
     group(rows, key)
 }
@@ -515,7 +622,7 @@ fn settings_screen(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
     v.col("settings", ui.Box { w: .Fixed { pt: w }, gap: 16.0 }) { mut v =>
         say(mut v, "title", "Settings", 24.0, INK)
         setting(mut v, "motion", "Reduce motion", "Stops line, marker and camera animation.", if s.settings.reduce_motion { "On" } else { "Off" }, s.settings.reduce_motion, .ToggleMotion)
-        setting(mut v, "map", "Map style", "Globe or flat map.", if s.settings.flat { "Flat map" } else { "Globe" }, false, .ToggleFlat)
+        setting(mut v, "perf", "Show performance", "Frame rate, processor, memory and startup time of NetEarth itself.", if s.settings.perf { "On" } else { "Off" }, s.settings.perf, .TogglePerf)
         let from = match s.settings.home {
             .Some(h) => "Set by you: ${std.f64.round(h.lat).to_i64()}°, ${std.f64.round(h.lon).to_i64()}°."
             .None => if s.zone_home is .None { "Not set. Your time zone names no city. Use My location on the Overview screen." } else { "Your time zone's reference city." }
@@ -564,6 +671,6 @@ fn chart(history: [(u64, u64)], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
         ribbon(x - dx, y(history[i - 1].1, peak, h), x, y(history[i].1, peak, h), 1.1, up, up, mut out)
         ribbon(x - dx, a, x, b, 1.4, down, down, mut out)
     }
-    if history.len() > 0 { dot_at(w - 3.0, y(history[history.len() - 1].0, peak, h), 2.2, INK, mut out) }
+    if history.len() > 0 { dot_at(w - 3.0, y(history[history.len() - 1].0, peak, h), 2.2, INK, ACCENT, mut out) }
     out
 }

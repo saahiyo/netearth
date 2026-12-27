@@ -9,7 +9,7 @@ Package {
             "GetExtendedTcpTable", "GetPerTcpConnectionEStats", "SetPerTcpConnectionEStats"
             "GetPerTcp6ConnectionEStats", "SetPerTcp6ConnectionEStats", "GetIfTable", "GetIfEntry2"
             "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle"
-            "GetDynamicTimeZoneInformation"
+            "GetDynamicTimeZoneInformation", "GetProcessTimes", "K32GetProcessMemoryInfo"
         ]
         windows: Link { libs: ["iphlpapi"] }
     } }

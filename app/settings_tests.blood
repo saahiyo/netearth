@@ -1,10 +1,14 @@
 namespace app
 
 test "settings survive a round trip" {
-    let s = app.Settings { home: .Some(core.Spot { lon: -74.006, lat: 40.714 }), flat: true, reduce_motion: true }
+    let s = app.Settings { home: .Some(core.Spot { lon: -74.006, lat: 40.714 }), reduce_motion: true }
     assert Settings.parse(s.text()) == s
 }
 
 test "a damaged settings file falls back to defaults" {
     assert Settings.parse("junk\nflat\nhome_lon=abc\nhome_lat=99999999\n=\n") == app.Settings {}
+}
+
+test "old map choices do not override globe mode or other settings" {
+    assert Settings.parse("flat=true\nheat=true\nperf=true\n") == Settings { perf: true }
 }

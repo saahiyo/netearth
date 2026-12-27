@@ -30,6 +30,11 @@ pub fn read_system() -> app.Reading needs { std.sys.Fs, std.os.Libc, winnet.WinN
     app.Reading { sample: s, per_conn }
 }
 
+/// What this program has used, or `.None` when the system does not say.
+pub fn own_usage() -> Option<core.Usage> needs { std.sys.Fs, std.sys.Clock, winnet.WinNet } {
+    if std.os.target() == .Windows { winnet.usage() } else { core.usage_linux() }
+}
+
 pub fn zone_home() -> Option<core.Spot> needs { std.sys.Fs, winnet.WinNet } {
     if std.os.target() == .Windows { winnet.home_from_zone() } else { core.home_from_zone() }
 }
