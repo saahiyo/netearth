@@ -73,7 +73,7 @@ pub fn table(s: app.State, w: f32, h: f32, mut v: ui.View<app.Msg>) {
             let st = v.style(ui.Style { pad: low, clip_children: true, bg: if picked { .Some(rgb(0x10284F)) } else { .None }, hover_bg: .Some(rgb(0x181B24)) })
             v.row_ix(r.id, ui.Box { h: .Fixed { pt: line_h }, gap: 12.0, align: .End, style: st }) { mut v =>
                 match r.pid {
-                    .Some(p) => cell(mut v, "process", "${r.process} (${p})", c[0], INK)
+                    .Some(p) => cell(mut v, "process", "${r.process} (${p})", c[0], tint_ink(tint_of(s.picks, r.process), INK))
                     .None => cell(mut v, "process", "unavailable", c[0], MUTED)
                 }
                 cell(mut v, "remote", "${r.remote} ${r.proto}", c[1], INK)
