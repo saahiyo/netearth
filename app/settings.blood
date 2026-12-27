@@ -4,8 +4,6 @@ namespace app
 @derive(Copy, Eq, Show)
 pub struct Settings {
     pub home: Option<core.Spot> = .None
-    pub flat: bool = false
-    pub heat: bool = false
     pub reduce_motion: bool = false
     pub perf: bool = false
 }
@@ -13,7 +11,7 @@ pub struct Settings {
 fn milli(v: f64) -> i64 { std.f64.round(v * 1000.0).to_i64() }
 
 pub fn Settings.text(s: app.Settings) -> str {
-    let out = "flat=${s.flat}\nheat=${s.heat}\nreduce_motion=${s.reduce_motion}\nperf=${s.perf}\n"
+    let out = "reduce_motion=${s.reduce_motion}\nperf=${s.perf}\n"
     if s.home is .Some(h) { out.push("home_lon=${milli(h.lon)}\nhome_lat=${milli(h.lat)}\n") }
     out
 }
@@ -28,8 +26,6 @@ pub fn Settings.parse(text: str) -> app.Settings {
         if cut == line.len() { continue }
         let v: str = line[cut + 1..].trim().clone()
         let k: str = line[..cut].clone()
-        if k == "flat" { s.flat = v == "true" }
-        if k == "heat" { s.heat = v == "true" }
         if k == "reduce_motion" { s.reduce_motion = v == "true" }
         if k == "perf" { s.perf = v == "true" }
         if k == "home_lon" { lon = try { .Some(std.num.parse_i64(v)?) } catch { _ => .None } }

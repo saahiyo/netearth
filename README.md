@@ -5,7 +5,7 @@
 ![NetEarth overview](docs/overview.png)
 
 - Live TCP and UDP connections with process, addresses, state, age and speed
-- A full-window globe or flat map with a line to each place, clustered markers and a heatmap
+- A full-window globe with clustered markers and a line to each place
 - Click applications in the list to show only their lines, each in its own colour
 - Click a destination to focus its lines and open its details
 - Press F or *Full screen* for the globe alone; click a destination to fly to it, or press Esc to return
