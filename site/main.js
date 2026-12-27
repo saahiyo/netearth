@@ -38,6 +38,17 @@ function route(a, b) {
 const start = unit(...home)
 const arcs = CITIES.map(([name, lon, lat], i) => ({ name, end: unit(lon, lat), path: route(start, unit(lon, lat)), born: 400 + i * 260 }))
 
+function hitTest(x, y, width) {
+  const r = width * .4, c = width / 2
+  const sa = Math.sin(lon * RAD), ca = Math.cos(lon * RAD)
+  const sb = Math.sin(lat * RAD), cb = Math.cos(lat * RAD)
+  return arcs.find((a) => {
+    const p = a.end, f = p[0] * ca + p[1] * sa
+    const depth = f * cb + p[2] * sb
+    return depth > 0 && Math.hypot(c + r * (p[1] * ca - p[0] * sa) - x, c - r * (p[2] * cb - f * sb) - y) < 23
+  }) ?? null
+}
+
 const canvas = $('globe')
 const g = canvas.getContext('2d')
 const label = $('place')
@@ -49,6 +60,21 @@ let tilt = 0
 let held = null
 let mouse = null
 let seen = true
+let selected = null
+let nearby = null
+const stars = Array.from({ length: 130 }, (_, i) => {
+  const x = ((i * 16807 + 743) % 997) / 997
+  const y = ((i * 48271 + 311) % 991) / 991
+  return [x, y, i % 4, i % 17 === 0]
+})
+function select(a) {
+  selected = selected === a ? null : a
+  const card = $('destination')
+  card.hidden = !selected
+  if (selected) $('destination-name').textContent = selected.name
+  wake()
+}
+$('close-destination').addEventListener('click', () => select(selected))
 let frame = 0
 let last = 0
 const began = performance.now()
@@ -70,13 +96,22 @@ function draw(now) {
     return [c + r * (p[1] * ca - p[0] * sa), c - r * (p[2] * cb - f * sb), f * cb + p[2] * sb]
   }
   g.clearRect(0, 0, size, size)
-  const glow = g.createRadialGradient(c, c, r * 0.96, c, c, r * 1.1)
-  glow.addColorStop(0, 'rgb(56 217 197 / .1)')
-  glow.addColorStop(1, 'rgb(56 217 197 / 0)')
+  for (const [x, y, depth, bright] of stars) {
+    const shift = still.matches ? 0 : Math.sin(lon * RAD) * (depth + 1) * 4
+    const px = x * size + shift
+    const py = y * size + (still.matches ? 0 : lat * (depth + 1) * .025)
+    g.fillStyle = bright ? 'rgb(134 194 255 / .7)' : `rgb(189 216 255 / ${.12 + depth * .07})`
+    g.beginPath()
+    g.arc(px, py, bright ? 1.5 : .55, 0, 7)
+    g.fill()
+  }
+  const glow = g.createRadialGradient(c, c, r * 0.85, c, c, r * 1.28)
+  glow.addColorStop(0, 'rgb(34 119 255 / .3)')
+  glow.addColorStop(1, 'rgb(34 119 255 / 0)')
   g.fillStyle = glow
   g.fillRect(0, 0, size, size)
-  g.fillStyle = '#0c1117'
-  g.strokeStyle = 'rgb(56 217 197 / .4)'
+  g.fillStyle = '#0b101d'
+  g.strokeStyle = 'rgb(102 190 255 / .92)'
   g.lineWidth = 1
   g.beginPath()
   g.arc(c, c, r, 0, 7)
@@ -96,6 +131,7 @@ function draw(now) {
   })
 
   let near = null
+  const focus = selected && see(selected.end)[2] > 0
   for (const a of arcs) {
     const age = still.matches ? 1e9 : now - began - a.born
     if (age < 0) continue
@@ -104,14 +140,14 @@ function draw(now) {
     const pts = a.path.map(see)
     const hot = mouse && Math.hypot(...see(a.end).slice(0, 2).map((v, k) => v - mouse[k])) < 18 && see(a.end)[2] > 0
     if (hot) near = a
-    g.lineWidth = hot ? 2.2 : 1.4
+    g.lineWidth = hot || selected === a ? 2.2 : 1.2
     for (let i = 1; i < pts.length; i++) {
       const t = i / 48
       if (t > grown) break
       const [p, q] = [pts[i - 1], pts[i]]
-      if (q[2] < 0 && Math.hypot(q[0] - c, q[1] - c) < r) continue
+      if (p[2] < 0 && q[2] < 0) continue
       const lit = Math.max(0, 1 - Math.abs(t - pulse) * 9)
-      g.strokeStyle = `rgb(56 217 197 / ${hot ? 0.95 : 0.34 + 0.6 * lit})`
+      g.strokeStyle = `rgb(81 165 255 / ${hot || selected === a ? .98 : focus ? .12 : .25 + .44 * lit})`
       g.beginPath()
       g.moveTo(p[0], p[1])
       g.lineTo(q[0], q[1])
@@ -121,7 +157,7 @@ function draw(now) {
     if (e[2] > 0 && grown > 0.98) {
       const ring = Math.min(1, (age - 700) / 1200)
       if (ring < 1) { g.strokeStyle = `rgb(245 185 66 / ${1 - ring})`; g.beginPath(); g.arc(e[0], e[1], 4 + 18 * ring, 0, 7); g.stroke() }
-      g.fillStyle = ring < 1 ? '#f5b942' : '#38d9c5'
+      g.fillStyle = ring < 1 ? '#ff9f45' : '#7bbdff'
       g.beginPath()
       g.arc(e[0], e[1], hot ? 5.5 : 3.6, 0, 7)
       g.fill()
@@ -134,6 +170,7 @@ function draw(now) {
     g.fillStyle = '#60a5fa'
     g.beginPath(); g.arc(h[0], h[1], 4.5, 0, 7); g.fill()
   }
+  nearby = near
   label.hidden = !near || !!held
   if (near) {
     const e = see(near.end)
@@ -159,7 +196,8 @@ function wake() { if (!frame) frame = requestAnimationFrame(tick) }
 
 const at = (e) => { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }
 canvas.addEventListener('pointerdown', (e) => {
-  held = { x: e.clientX, y: e.clientY, t: e.timeStamp }
+  const [x, y] = at(e)
+  held = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: false, target: hitTest(x, y, size) }
   spin = tilt = 0
   canvas.setPointerCapture(e.pointerId)
 })
@@ -172,16 +210,18 @@ canvas.addEventListener('pointermove', (e) => {
     lat = Math.max(-70, Math.min(70, lat + dy * k))
     spin = Math.max(-0.4, Math.min(0.4, -dx * k / dt))
     tilt = Math.max(-0.2, Math.min(0.2, dy * k / dt))
-    held = { x: e.clientX, y: e.clientY, t: e.timeStamp }
+    held = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: held.moved || Math.abs(dx) + Math.abs(dy) > 3, target: held.target }
   }
   wake()
 })
-const drop = (e) => { if (held && e.timeStamp - held.t > 60) spin = tilt = 0; held = null; wake() }
+const drop = (e) => { if (held && !held.moved && held.target) select(held.target); if (held && e.timeStamp - held.t > 60) spin = tilt = 0; held = null; wake() }
 canvas.addEventListener('pointerup', drop)
 canvas.addEventListener('pointercancel', drop)
 canvas.addEventListener('pointerleave', () => { mouse = null; wake() })
 canvas.addEventListener('keydown', (e) => {
   const step = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 8], ArrowDown: [0, -8] }[e.key]
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(nearby || arcs.find((a) => { const q = a.end; return q[0] * Math.cos(lon * RAD) + q[1] * Math.sin(lon * RAD) > .25 })); return }
+  if (e.key === 'Escape' && selected) { e.preventDefault(); select(selected); return }
   if (!step) return
   e.preventDefault()
   lon += step[0]
