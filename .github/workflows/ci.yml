@@ -66,6 +66,65 @@ jobs:
           name: netearth-windows-x86_64
           path: dist
 
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: |
+          node --check site/main.js
+          node --test tools/ci/worker.test.mjs
+          npx --yes wrangler@4.135.0 deploy --dry-run
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [linux, windows, website]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: netearth-production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: netearth-windows-x86_64
+          path: netearth-windows-x86_64
+      - name: Validate download and install Wrangler
+        run: |
+          test -s netearth-windows-x86_64/netearth.exe
+          test -s netearth-windows-x86_64/install.ps1
+          zip -rq netearth-windows-x86_64.zip netearth-windows-x86_64
+          unzip -tq netearth-windows-x86_64.zip
+          npm install --no-save --no-package-lock wrangler@4.135.0
+      - name: Skip superseded builds
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Deploy website and replace the single public build
+        if: steps.head.outputs.sha == github.sha
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare Actions secret before deploying}"
+          file=netearth-windows-x86_64.zip
+          node_modules/.bin/wrangler deploy
+          node_modules/.bin/wrangler r2 object put "netearth-releases/$file" --file "$file" --remote
+          curl --fail --retry 3 "https://netearth.shakir-ansarii075.workers.dev/download/$file" -o received.zip
+          cmp "$file" received.zip
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]

@@ -8,13 +8,13 @@
 <meta name="theme-color" content="#040f23">
 <meta property="og:title" content="NetEarth">
 <meta property="og:description" content="See where your internet goes. Native for Windows and Linux.">
-<meta property="og:image" content="https://saahiyo.github.io/netearth/social.png">
-<meta property="og:url" content="https://saahiyo.github.io/netearth/">
+<meta property="og:image" content="https://netearth.shakir-ansarii075.workers.dev/social.png">
+<meta property="og:url" content="https://netearth.shakir-ansarii075.workers.dev/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="dm-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=sky3">
-<script type="module" src="main.js?v=sky3"></script>
+<link rel="stylesheet" href="style.css?v=charcoal1">
+<script type="module" src="main.js?v=charcoal1"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -33,11 +33,11 @@
 <main id="main">
   <section class="hero" id="top">
     <div class="pitch">
-      <a class="hero-tag" href="https://github.com/saahiyo/netearth/releases/tag/v0.4.0">NetEarth v0.4.0 <span>What’s new <i aria-hidden="true">›</i></span></a>
+      <a class="hero-tag" href="#app">NetEarth <span>Try the globe <i aria-hidden="true">›</i></span></a>
       <h1>See your connections.<em>Know where they go.</em></h1>
       <p>See which apps are online and where they connect on a live globe. Your connection history stays on your computer.</p>
       <div class="get">
-        <a id="download" href="https://github.com/saahiyo/netearth/releases/latest/download/netearth-windows-x86_64.zip" aria-label="Download for Windows">
+        <a id="download" href="/download/netearth-windows-x86_64.zip" aria-label="Download for Windows">
           <svg viewBox="0 0 22 22" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M1 1h9v9H1zm11 0h9v9h-9zM1 12h9v9H1zm11 0h9v9h-9z"/></svg>
           <span>Windows<small>Download ZIP</small></span>
           <svg class="action" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12m-5-5 5 5 5-5"/></svg>
@@ -55,14 +55,13 @@
     <div class="demo-copy">
       <span class="eyebrow">Interactive preview</span>
       <h2>Where does a connection begin?</h2>
-      <p>Each line starts in your time zone’s main city. Select a point to explore an example destination.</p>
-      <p class="hint">Drag or use the arrow keys to rotate. Press Enter to select.</p>
+      <p>Each line starts in your time zone’s main city. Select a point to highlight an example route.</p>
+      <p class="hint">Drag or use the arrow keys to rotate. Enter highlights a route. Esc clears it.</p>
     </div>
     <div class="globe-stage">
       <div class="globe">
         <canvas id="globe" tabindex="0" role="application" aria-label="Example connection globe. Drag or use arrow keys to turn; select a visible destination with a click or Enter."></canvas>
         <span class="place" id="place" hidden></span>
-        <div class="destination" id="destination" hidden aria-live="polite"><span class="eyebrow">EXAMPLE DESTINATION</span><strong id="destination-name"></strong><span>From your time-zone city · Illustrative route</span><button type="button" id="close-destination" aria-label="Close destination">Close ×</button></div>
       </div>
 
     </div>
@@ -110,7 +109,7 @@
     </div>
     <div class="panel" id="windows" role="tabpanel" aria-labelledby="tab-windows">
       <ol>
-        <li><a href="https://github.com/saahiyo/netearth/releases/latest/download/netearth-windows-x86_64.zip">Download the ZIP</a> and extract it.</li>
+        <li><a href="/download/netearth-windows-x86_64.zip">Download the ZIP</a> and extract it.</li>
         <li>Open PowerShell in the extracted folder and run:
           <div class="code"><code>powershell -ExecutionPolicy Bypass -File install.ps1</code><button type="button" class="copy">Copy</button></div></li>
         <li>Open NetEarth from the Start menu.</li>
@@ -119,7 +118,7 @@
     </div>
     <div class="panel" id="linux" role="tabpanel" aria-labelledby="tab-linux">
       <ol>
-        <li>Install the <a href="https://github.com/saahiyo/netearth#linux-x86_64">requirements in the README</a>. NetEarth is built on your computer, so it needs the BloodLang compiler.</li>
+        <li>Linux builds require access to the private repository. Install the <a href="https://github.com/saahiyo/netearth#linux-x86_64">requirements in the README</a>, including the BloodLang compiler.</li>
         <li>Get the code and run the installer:
           <div class="code"><code>git clone https://github.com/saahiyo/netearth.git
 cd netearth

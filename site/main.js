@@ -77,12 +77,9 @@ const stars = Array.from({ length: 130 }, (_, i) => {
 })
 function select(a) {
   selected = selected === a ? null : a
-  const card = $('destination')
-  card.hidden = !selected
-  if (selected) $('destination-name').textContent = selected.name
+  canvas.setAttribute('aria-description', selected ? `Highlighted route to ${selected.name}` : '')
   wake()
 }
-$('close-destination').addEventListener('click', () => select(selected))
 let frame = 0
 let last = 0
 const began = performance.now()

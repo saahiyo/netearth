@@ -70,24 +70,20 @@ h1 em { display: block; font-style: normal; color: #b5dcff; }
 .button { display: inline-flex; align-items: center; gap: 12px; padding: 12px 20px; border-radius: 12px; background: #fff; color: #124394; font-size: 14px; font-weight: 600; text-decoration: none; box-shadow: 0 8px 28px #0212402e; transition: transform .25s var(--ease); }
 .button:hover { transform: translateY(-3px); }
 
-.demo { margin: 0 var(--edge) 100px; display: grid; grid-template-columns: 1fr 1.35fr; align-items: center; padding: 0 3% 0 6%; background: radial-gradient(ellipse at 74% 42%, #103577, #060f23 58%); border-radius: 24px; color: #fff; }
+.demo { display: grid; grid-template-columns: 1fr 1.35fr; align-items: center; padding: 0 var(--edge); background: #232326; color: #fff; }
+.demo-copy { padding-inline-start: 12%; }
+.demo-copy .eyebrow { color: #bcbcc2; }
 .demo-copy { padding-block: 50px; }
 .demo-copy h2 { margin: 16px 0; }
-.demo-copy p { color: #c5d7f1; max-width: 360px; }
-.demo-copy .hint { margin-top: 24px; color: #9fb4d5; font-size: 13px; }
+.demo-copy p { color: #d5d5da; max-width: 360px; }
+.demo-copy .hint { margin-top: 24px; color: #adadb4; font-size: 13px; }
 .globe-stage { min-width: 0; }
 .globe { position: relative; width: min(100%, 710px); margin: auto; aspect-ratio: 1; filter: drop-shadow(0 0 45px rgb(18 104 255 / .34)); }
 canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
 canvas:active { cursor: grabbing; }
 canvas:focus-visible { outline-offset: -6px; border-radius: 50%; }
 .place { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; font-size: 13px; background: #131e35; border: 1px solid #345486; border-radius: 8px; padding: 3px 9px; }
-.destination { position: absolute; left: 5%; bottom: 9%; display: grid; gap: 8px; width: min(260px, 50%); padding: 18px; text-align: left; background: rgb(18 22 32 / .95); border: 1px solid rgb(104 165 255 / .35); border-radius: 14px; box-shadow: 0 18px 48px rgb(0 0 0 / .35); font-size: 13px; color: #aabbd6; animation: card-in .4s var(--ease) both; }
-.destination[hidden] { display: none; }
-.destination strong { font-size: 23px; color: #f1f3f8; font-weight: 500; }
-.destination button { width: max-content; color: #a9d6ff; font-size: 12px; }
-.destination button:hover { text-decoration: underline; }
-@keyframes card-in { from { opacity: 0; transform: translateY(14px); } }
-.tour { --ink: #f1f4f8; --muted: #9da9bb; --line: #303744; --panel: #151b25; background: #070f1f; color: var(--ink); padding: 100px var(--edge); }
+.tour { --ink: #f1f4f8; --muted: #b4b4bb; --line: #39393e; --panel: #29292e; background: #232326; border-top: 1px solid var(--line); color: var(--ink); padding: 100px var(--edge); }
 .tour > .eyebrow, .tour > h2, .tour > .stage, .tour > .shot-note { max-width: 1580px; margin-inline: auto; }
 .tour > .eyebrow { margin-bottom: 18px; }
 .tour h2 { max-width: 1580px; }
@@ -201,9 +197,6 @@ footer { padding: 0 var(--edge); background: #f7f8fa; }
   .get { flex-direction: column; max-width: 250px; margin-top: 32px; }
   .get::before { width: 90%; height: 1px; }
   .get a { width: 100%; }
-  .demo { margin-bottom: 64px; }
-  .destination { left: 4%; bottom: 8%; width: 52%; padding: 12px; gap: 4px; font-size: 11px; }
-  .destination strong { font-size: 17px; }
 
   .tour { padding: 88px var(--edge); }
   .private, .install, .know { padding-top: 90px; }
