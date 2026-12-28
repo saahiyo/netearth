@@ -245,7 +245,12 @@ new ResizeObserver(resize).observe(canvas)
 new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake() }).observe(canvas)
 still.addEventListener('change', wake)
 
-addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 24), { passive: true })
+function updateHeader() {
+  document.body.classList.toggle('scrolled', scrollY > 24)
+  document.body.classList.toggle('on-light', $('privacy').getBoundingClientRect().top <= 76)
+}
+addEventListener('scroll', updateHeader, { passive: true })
+updateHeader()
 
 // Tour: a ring on wide screens, a close-up on narrow ones.
 const points = [...document.querySelectorAll('.points button')]
@@ -297,7 +302,8 @@ pick(onLinux ? 'linux' : 'windows')
 if (onLinux) {
   const zip = main.href
   main.href = '#install'
-  main.lastElementChild.textContent = 'Install on Linux'
+  main.querySelector('svg').remove()
+  main.lastElementChild.textContent = 'Build for Linux'
   other.href = zip
   other.textContent = 'Download for Windows'
   $('note').textContent = 'Free and open source. Builds on your computer.'
