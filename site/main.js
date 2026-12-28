@@ -4,6 +4,45 @@ const $ = (id) => document.getElementById(id)
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 document.documentElement.classList.add('js')
 
+const bar = document.querySelector('.bar')
+const menuToggle = bar.querySelector('.menu-toggle')
+function setMenu(open) {
+  bar.classList.toggle('menu-open', open)
+  for (const element of document.querySelectorAll('.skip, .bar .brand, main, footer')) element.inert = open
+  menuToggle.setAttribute('aria-expanded', String(open))
+  menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation')
+}
+menuToggle.addEventListener('click', () => setMenu(!bar.classList.contains('menu-open')))
+document.addEventListener('click', event => {
+  if (bar.classList.contains('menu-open') && (!bar.contains(event.target) || event.target.closest('a'))) setMenu(false)
+})
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && bar.classList.contains('menu-open')) {
+    setMenu(false)
+    menuToggle.focus()
+  }
+})
+bar.addEventListener('focusout', event => {
+  if (bar.classList.contains('menu-open') && event.relatedTarget && !bar.contains(event.relatedTarget)) setMenu(false)
+})
+matchMedia('(max-width: 860px)').addEventListener('change', () => setMenu(false))
+const hero = $('top')
+const privacy = $('privacy')
+function syncBar() {
+  const height = bar.offsetHeight
+  const surface = scrollY < height ? 'top'
+    : privacy.getBoundingClientRect().top <= height / 2 ? 'light' : 'glass'
+  const remaining = hero.getBoundingClientRect().bottom
+  // Change the ink only on the near-white tail, leaving the blue backdrop intact.
+  const paleStart = hero.offsetHeight * (bar.clientWidth <= 560 ? .42 : .26)
+  bar.classList.toggle('over-pale-blue', remaining > height / 2 && remaining < paleStart)
+  if (bar.dataset.surface !== surface) bar.dataset.surface = surface
+}
+syncBar()
+window.addEventListener('scroll', syncBar, { passive: true })
+window.addEventListener('pageshow', syncBar)
+new ResizeObserver(syncBar).observe(document.body)
+
 // Where the arcs start: the visitor's time zone, read in the browser, as the app does.
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const home = ZONES[zone] ?? [-9, 39]
