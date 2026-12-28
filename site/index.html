@@ -55,7 +55,7 @@
       <div class="get">
         <a id="download" href="/download/netearth-windows-x86_64.zip" aria-label="Download for Windows">
           <svg viewBox="0 0 22 22" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M1 1h9v9H1zm11 0h9v9h-9zM1 12h9v9H1zm11 0h9v9h-9z"/></svg>
-          <span>Windows<small>Download ZIP</small></span>
+          <span>Windows<small>v0.5.0 · ZIP</small></span>
           <svg class="action" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12m-5-5 5 5 5-5"/></svg>
         </a>
         <a id="other" href="#install" aria-label="Build for Linux">
@@ -125,8 +125,8 @@
     </div>
     <div class="panel" id="windows" role="tabpanel" aria-labelledby="tab-windows">
       <ol>
-        <li><a href="/download/netearth-windows-x86_64.zip">Download the ZIP</a> and extract it.</li>
-        <li>Open PowerShell in the extracted folder and run:
+        <li><a href="/download/netearth-windows-x86_64.zip">Download NetEarth v0.5.0 for Windows</a> and extract the ZIP.</li>
+        <li>Open PowerShell in the folder containing <code>install.ps1</code> and run:
           <div class="code"><code>powershell -ExecutionPolicy Bypass -File install.ps1</code><button type="button" class="copy">Copy</button></div></li>
         <li>Open NetEarth from the Start menu.</li>
       </ol>
@@ -149,8 +149,8 @@ cd netearth
     <h2>Good to know</h2>
     <div>
       <details><summary>How accurate are the locations?</summary><p>They are approximate, and can be wrong by a city or even a country. Arcs join two places. They don’t show the route your data takes.</p></details>
-      <details><summary>Does it need administrator rights?</summary><p>No. On Windows, though, speed per connection only shows if you run NetEarth as administrator. Without that, you see the speed of each network adapter.</p></details>
-      <details><summary>Does it show every connection?</summary><p>Not quite. It checks once a second, so very short connections can be missed. Windows also doesn’t record who UDP connections talk to, which leaves out some browser traffic.</p></details>
+      <details><summary>Does it need administrator rights?</summary><p>Basic monitoring works without them. On Windows, run as administrator for per-connection TCP speeds or if Windows denies access to UDP monitoring.</p></details>
+      <details><summary>Does it show every connection?</summary><p>NetEarth samples once a second, so short connections can be missed. On Windows, turn on UDP monitoring in Settings to see recent UDP peers. Events can arrive a few seconds late. Peers move to History after 15 seconds of inactivity.</p></details>
       <details><summary>Will it run on a Mac?</summary><p>Not yet. NetEarth runs on Windows and Linux.</p></details>
     </div>
   </section>
