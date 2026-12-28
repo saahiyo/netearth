@@ -1,10 +1,6 @@
 {
   "name": "netearth",
-  "main": "worker.mjs",
+  "pages_build_output_dir": "./site",
   "compatibility_date": "2026-12-28",
-  "workers_dev": true,
-  "preview_urls": false,
-  "assets": { "directory": "./site" },
-  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "netearth-releases" }],
-  "observability": { "enabled": true, "traces": { "enabled": true } }
+  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "netearth-releases" }]
 }

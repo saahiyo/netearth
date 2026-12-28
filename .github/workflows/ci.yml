@@ -78,8 +78,8 @@ jobs:
           node-version: 24
       - run: |
           node --check site/main.js
-          node --test tools/ci/worker.test.mjs
-          npx --yes wrangler@4.135.0 deploy --dry-run
+          node --test tools/ci/pages.test.mjs
+          npx --yes wrangler@4.135.0 pages functions build --outdir "$RUNNER_TEMP/pages"
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -122,9 +122,9 @@ jobs:
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare Actions secret before deploying}"
           file=netearth-windows-x86_64.zip
-          node_modules/.bin/wrangler deploy
+          node_modules/.bin/wrangler pages deploy site --project-name netearth --branch main
           node_modules/.bin/wrangler r2 object put "netearth-releases/$file" --file "$file" --remote
-          curl --fail --retry 3 "https://netearth.shakir-ansarii075.workers.dev/download/$file" -o received.zip
+          curl --fail --retry 3 "https://netearth.pages.dev/download/$file" -o received.zip
           cmp "$file" received.zip
 
   release:

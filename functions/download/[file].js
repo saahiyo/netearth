@@ -1,7 +1,6 @@
 const filename = 'netearth-windows-x86_64.zip'
 
-export default {
-  async fetch(request, env) {
+export async function onRequest({ request, env }) {
     if (new URL(request.url).pathname !== `/download/${filename}`) {
       return new Response(null, { status: 404 })
     }
@@ -21,5 +20,4 @@ export default {
         ETag: zip.httpEtag,
       },
     })
-  },
 }
