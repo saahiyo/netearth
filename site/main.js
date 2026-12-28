@@ -245,13 +245,6 @@ new ResizeObserver(resize).observe(canvas)
 new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake() }).observe(canvas)
 still.addEventListener('change', wake)
 
-function updateHeader() {
-  document.body.classList.toggle('scrolled', scrollY > 24)
-  document.body.classList.toggle('on-light', $('privacy').getBoundingClientRect().top <= 76)
-}
-addEventListener('scroll', updateHeader, { passive: true })
-updateHeader()
-
 // Tour: a ring on wide screens, a close-up on narrow ones.
 const points = [...document.querySelectorAll('.points button')]
 const shot = $('shot')
@@ -295,22 +288,9 @@ for (const t of tabs) {
   })
 }
 
-const main = $('download')
-const other = $('other')
-const onLinux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
-pick(onLinux ? 'linux' : 'windows')
-if (onLinux) {
-  const zip = main.href
-  main.href = '#install'
-  main.querySelector('svg').remove()
-  main.lastElementChild.textContent = 'Build for Linux'
-  other.href = zip
-  other.textContent = 'Download for Windows'
-  $('note').textContent = 'Free and open source. Builds on your computer.'
-} else {
-  main.addEventListener('click', () => { $('note').innerHTML = 'Next, extract the ZIP and <a href="#install">run the installer</a>.' })
-  other.addEventListener('click', () => pick('linux'))
-}
+pick(/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'linux' : 'windows')
+$('download').addEventListener('click', () => pick('windows'))
+$('other').addEventListener('click', () => pick('linux'))
 
 for (const b of document.querySelectorAll('.copy')) {
   let timer
