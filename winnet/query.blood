@@ -2,6 +2,12 @@ namespace winnet
 
 pub shareable extern service WinNet {
     @target(os: "windows")
+    priv fn udp_start() -> u32 = "netearth_udp_start";
+    @target(os: "windows")
+    priv fn udp_stop() -> () = "netearth_udp_stop";
+    @target(os: "windows")
+    priv fn udp_read(mut out: [u8], mut count: u32, mut lost: u64) -> u32 = "netearth_udp_read";
+    @target(os: "windows")
     priv fn tcp_table(@ptr mut buf: [u8], mut size: u32, order: i32, family: u32, class: i32, reserved: u32) -> u32 = "GetExtendedTcpTable";
     @target(os: "windows")
     priv fn get_stats4(@ptr row: [u8], kind: i32, @ptr mut rw: [u8], rw_ver: u32, rw_len: u32, @ptr ros: Option<[u8]>, ros_ver: u32, ros_len: u32, @ptr mut rod: [u8], rod_ver: u32, rod_len: u32) -> u32 = "GetPerTcpConnectionEStats";
@@ -53,8 +59,12 @@ priv fn put_u32(mut b: [u8], at: u64, v: u64) {
 }
 
 /// Every TCP connection with its process, and the byte counters Windows lets this user read.
-/// UDP is absent: Windows does not record a UDP socket's peer.
 pub fn collect() -> winnet.Reading needs { WinNet } {
+    let udp = UdpMonitor {}
+    collect_with_udp(mut udp)
+}
+
+pub fn collect_with_udp(mut udp: winnet.UdpMonitor) -> winnet.Reading needs { WinNet } {
     let s = core.Sample { sockets: [], owners: Map.new(), ifaces: [], traffic: Map.new(), malformed: 0, unreadable: [] }
     if std.os.target() != .Windows { return winnet.Reading { sample: s, per_conn: false } }
     let names = processes()
@@ -74,6 +84,7 @@ pub fn collect() -> winnet.Reading needs { WinNet } {
             }
         }
     }
+    udp.append(mut s, names)
     s.ifaces = interfaces()
     winnet.Reading { sample: s, per_conn }
 }

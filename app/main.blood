@@ -35,6 +35,7 @@ pub enum Msg {
     /// The pointer moved while immersed.
     Stir
     TogglePerf
+    ToggleUdp
     /// Filters by a name from a list, or clears that filter.
     Focus { name: str }
     /// Scrolls the open list, which goes no further than `most` lines.
@@ -75,6 +76,8 @@ pub struct State {
     /// The time zone's reference city, used until the user sets a location.
     pub zone_home: Option<core.Spot> = .None
     pub settings: app.Settings = app.Settings {}
+    /// Monitor status continues to update while the table is paused.
+    pub udp: winnet.UdpStatus = .Off
     pub moved: bool = false
     pub placing: bool = false
     pub reveal: f32 = 0.0
@@ -107,21 +110,23 @@ pub struct State {
     pub order: Vec<u64> = []
     /// Lines scrolled past in the open list.
     pub top: f32 = 0.0
-    /// Down and up speed of public TCP connections, oldest first.
+    /// Down and up speed of the selected source, oldest first.
     pub history: Vec<(u64, u64)> = []
     pub export: Option<app.Format> = .None
     pub note: str = ""
     /// Shows the connection table over the lower part of the globe.
     pub drawer: bool = false
-    /// The interface the traffic chart follows, or `.None` for internet TCP connections.
+    /// The interface the traffic chart follows, or `.None` for public flows with counters.
     pub source: Option<str> = .None
     pub glide: app.Glide = app.Glide {}
     /// Where the open list is scrolling to; `top` eases toward it.
     pub goal: f32 = 0.0
     pub stepped_ns: u64 = 0
     pub turned_ns: u64 = 0
-    /// When each place with new connections first appeared on the map.
+    /// First observation of each continuously live place, including established sockets.
     pub births: Map<(i64, i64), u64> = Map.new()
+    pub marks: Vec<app.Marker> = []
+    pub totals: app.LiveTotals = app.LiveTotals {}
     pub now_ns: u64 = 0
     pub dirty: bool = false
     pub save_failed: bool = false
@@ -134,11 +139,13 @@ pub const PULSE_NS: u64 = 1_000_000_000
 /// Whether the view itself is moving, which needs every frame the screen can show.
 pub fn State.gliding(s: app.State) -> bool { s.glide.moving() && s.grab is .None && s.screen is .Overview || s.top != s.goal || s.panel_moving() }
 
-/// Frames run only while something moves, so an idle window costs nothing extra.
+/// Between one-second samples, only animate the view and the markers allowed by its filters.
 pub fn State.animating(s: app.State) -> bool {
     if s.gliding() { return true }
     if s.settings.reduce_motion || !(s.screen is .Overview) { return false }
-    for born in s.births.values_view() { if s.now_ns < born + PULSE_NS { return true } }
+    for m in s.marks {
+        if s.pulse(m) > 0.0 { return true }
+    }
     false
 }
 
@@ -191,7 +198,6 @@ fn note_births(mut s: app.State, snap: app.Snapshot) {
     let next: Map<(i64, i64), u64> = Map.new()
     for i in 0..snap.live {
         let r = snap.rows[i]
-        if !(r.phase is .New) { continue }
         let .Some(p) = r.place else { continue }
         let k = place_key(p.0, p.1)
         next.insert(k, s.births.lookup(k) ?? s.now_ns)
@@ -222,7 +228,7 @@ fn busiest(rates: [core.IfaceRate]) -> Option<str> {
     best
 }
 
-/// Steps from internet TCP through each interface and back.
+/// Steps from public flows through each interface and back.
 fn next_source(s: app.State) -> Option<str> {
     let .Some(snap) = s.snap else { return .None }
     let .Some(now) = s.source else { return if snap.rates.is_empty() { .None } else { .Some(snap.rates[0].name.clone()) } }
@@ -238,11 +244,18 @@ const HISTORY: u64 = 120
 
 fn reorder(mut s: app.State) {
     let next: Vec<u64> = []
+    let marks: Vec<app.Marker> = []
     if s.snap is .Some(snap) {
-        for i in arrange(snap.rows, s.query, s.sort, s.descending) {
-            if (snap.rows[i].phase is .Closed) == s.show_closed && s.shows(snap.rows[i]) { next.push(i) }
+        marks = markers(s, snap)
+        // Filter before sorting so retained history doesn't slow down the live table.
+        let start = if s.show_closed { snap.live } else { 0u64 }
+        let end = if s.show_closed { snap.rows.len() } else { snap.live }
+        for i in start..end {
+            if s.shows(snap.rows[i]) { next.push(i) }
         }
+        sort_rows(mut next, snap.rows, s.sort, s.descending)
     }
+    s.marks = move marks
     s.order = move next
 }
 
@@ -267,11 +280,13 @@ pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, winnet.WinNet } {
         let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
         defer std.sync.Channel.release(move ch)
+        let changes: std.sync.Channel<bool> = std.sync.Channel.new(1)
+        defer std.sync.Channel.release(move changes)
         let dir = data_dir()
         let home = zone_home()
         scope {
-            let worker = fork { sample_loop(ch, SAMPLE_NS, dir) }
-            let code = window_loop(ch, home, config_dir(), dir)
+            let worker = fork { sample_loop(ch, changes, SAMPLE_NS, dir) }
+            let code = window_loop(ch, changes, home, config_dir(), dir)
             ch.close()
             worker.cancel()
             code
@@ -279,10 +294,12 @@ pub fn main() -> u8 {
     }
 }
 
-fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>, dir: str, data: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Env, winnet.WinNet } {
+fn window_loop(ch: std.sync.Channel<app.Snapshot>, changes: std.sync.Channel<bool>, zone_home: Option<core.Spot>, dir: str, data: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Env, winnet.WinNet } {
     let s = State { world: globe.World.load(), zone_home, settings: Settings.load(dir) }
+    let sent_udp = false
     s.cam = s.rest()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    let mesh = MapMesh {}
     let perf_log = std.sys.Env.var("NETEARTH_PERF_LOG") ?? ""
     s.meter.logging = !perf_log.is_empty()
     defer r.close()
@@ -297,7 +314,7 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
                 sh.every("frame", std.time.Duration { ns }, .Frame)
             }
         }
-        { _id, s, mut v => draw(s, mut v) }
+        { _id, s, mut v => draw(s, mut mesh, mut v) }
         { mut s, move m, mut c =>
             s.now_ns = std.sys.Clock.now()
             let was = s.immersed
@@ -311,6 +328,9 @@ fn window_loop(ch: std.sync.Channel<app.Snapshot>, zone_home: Option<core.Spot>,
     ) {
         s.now_ns = std.sys.Clock.now()
         watch(mut s, mut r)
+        if sent_udp != s.settings.udp && changes.try_send(s.settings.udp) is .Ok(_) {
+            sent_udp = s.settings.udp
+        }
         if s.meter.logging && !s.logged {
             s.logged = true
             let text = LOG_HEAD.clone()
@@ -358,12 +378,13 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
     match m {
         .Tick => loop {
             match ch.try_recv() {
-                .Ok(snap) => { s.meter.tick(snap.usage); s.meter.note(); s.logged = false; if !s.paused {
+                .Ok(snap) => { s.udp = snap.udp; s.meter.tick(snap.usage); s.meter.note(); s.logged = false; if !s.paused {
                     if !snap.per_conn && s.source is .None { s.source = busiest(snap.rates) }
                     let (down, up) = traffic(snap, s.source)
                     if s.history.len() >= HISTORY { let _ = s.history.remove(0) ?? (0, 0) }
                     s.history.push((down, up))
                     note_births(mut s, snap)
+                    s.totals = live_totals(snap)
                     s.snap = .Some(snap)
                     reorder(mut s)
                 } }
@@ -457,6 +478,7 @@ fn update(mut s: app.State, m: app.Msg, ch: std.sync.Channel<app.Snapshot>) {
         }
         .Stir => s.stirred_ns = s.now_ns
         .TogglePerf => { s.settings.perf = !s.settings.perf; s.dirty = true }
+        .ToggleUdp => { s.settings.udp = !s.settings.udp; s.dirty = true }
         .Focus { name } => { s.query = if s.query == exactly(name) { "" } else { exactly(name) }; rewind(mut s); reorder(mut s) }
         .Scroll { by, most } => {
             let most = most.to_f32()

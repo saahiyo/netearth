@@ -83,3 +83,59 @@ test "live Windows tables list this machine's processes and connections" {
         }
     }
 }
+
+fn udp_sample(b: [u8], count: u64) -> core.Sample {
+    let s = core.Sample { sockets: [], owners: Map.new(), ifaces: [], traffic: Map.new(), malformed: 0, unreadable: [] }
+    let names: Map<u64, str> = Map.new()
+    names.insert(42, "browser.exe")
+    append_udp(mut s, names, b, count)
+    s
+}
+
+test "ETW rows preserve address family, process, network byte order and 64-bit totals" {
+    let b = zeros(128)
+    b[0] = 42u8
+    put(mut b, 8, [10u8, 0u8, 0u8, 2u8])
+    put(mut b, 24, [192u8, 0u8, 2u8, 1u8])
+    put(mut b, 40, [0xc0u8, 1u8, 1u8, 0xbbu8, 7u8])
+    b[52] = 1u8
+    b[56] = 77u8
+    b[64] = 99u8
+    b[68] = 1u8
+    b[87] = 1u8
+    put(mut b, 88, [0x20u8, 1u8, 0x0du8, 0xb8u8])
+    b[103] = 2u8
+    put(mut b, 104, [0xc0u8, 1u8, 0u8, 53u8, 8u8])
+    let s = udp_sample(b, 3)
+    assert s.sockets.len() == 2 && s.malformed == 1
+    let a = s.sockets[0]
+    let z = s.sockets[1]
+    assert a.key.proto is .Udp && a.state is .UdpActive
+    assert a.key.local.text() == "10.0.0.2:49153" && a.key.remote.text() == "192.0.2.1:443"
+    assert z.key.local.text() == "[::1]:49153" && z.key.remote.text() == "[2001:db8::2]:53"
+    assert z.inode != a.inode && a.inode == 0x8000_0000_0000_0007u64
+    assert s.owners.lookup(a.inode) == .Some(core.Process { pid: 42, name: "browser.exe" })
+    assert s.owners.lookup(z.inode) == .Some(core.Process { pid: 99, name: "" })
+    assert s.traffic.lookup(a.inode) == .Some(core.Traffic { sent: 4294967296, received: 77 })
+}
+
+test "ETW flow counters yield rates, inactivity closes history and returning peers get new IDs" {
+    let b = zeros(64)
+    b[24] = 8u8
+    b[43] = 53u8
+    b[44] = 1u8
+    let t = core.Tracker.new(10)
+    t.observe(udp_sample(b, 1), 1_000_000_000)
+    assert t.live.len() == 1 && t.live[0].up_bps is .None
+    b[48] = 90u8
+    b[56] = 50u8
+    t.observe(udp_sample(b, 1), 2_000_000_000)
+    assert t.live[0].up_bps == .Some(90) && t.live[0].down_bps == .Some(50)
+    t.observe(udp_sample(b, 0), 17_000_000_000)
+    assert t.live.is_empty() && t.closed.len() == 1
+    b[44] = 2u8
+    t.observe(udp_sample(b, 1), 18_000_000_000)
+    assert t.live[0].phase is .New && t.live[0].id != t.closed[0].id
+    b[43] = 0u8
+    assert udp_sample(b, 1).sockets.is_empty()
+}

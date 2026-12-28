@@ -4,7 +4,7 @@
 
 ![NetEarth overview](docs/overview.png)
 
-- Live TCP and UDP connections with process, addresses, state, age and speed
+- Live TCP connections, optional Windows UDP activity via ETW and connected UDP sockets on Linux
 - A full-window globe with clustered markers and a line to each place
 - Click applications in the list to show only their lines, each in its own colour
 - Click a destination to focus its lines and open its details
@@ -47,8 +47,9 @@ The installers use last month's location files when this month's are not out yet
 
 - **Locations are approximate.** They come from an IP database and can be wrong by a city or a country. Lines join places, and are curved to keep them apart; they are not network routes.
 - **Your own location** is your time zone's reference city, or wherever you set it with *My location*.
-- **Speed per connection on Windows needs administrator rights.** Without them, the app shows the speed of each network interface. Totals start when NetEarth first sees a connection.
-- **UDP is missing on Windows.** Windows does not record who a UDP socket talks to. This includes HTTP/3, which many browsers use.
+- **Windows TCP speeds** require administrator rights. Without them, the app shows the speed of each network interface. Totals start when NetEarth first sees a connection.
+- **Windows UDP monitoring** is off by default. Enable it in *Settings → UDP monitoring*. If Windows denies access, restart NetEarth as administrator. TCP and interface monitoring continue when ETW is unavailable. Search for `UDP` in Connections to find peers, including potential HTTP/3 traffic.
+- **UDP rows show recent activity.** Windows ETW can deliver events a few seconds late. NetEarth moves a peer to History after 15 seconds without new events. Byte counts are estimates and can be incomplete if events are dropped. [Windows UDP details and benchmarks](docs/v0.5.0.md#windows-udp).
 - **Some processes show as unavailable on Linux.** Without root, Linux hides which process owns another user's connections.
 - **UDP has no speed on Linux.** The system does not count bytes per UDP socket. Each interface's total does include UDP.
 - **Very short connections can be missed.** The app samples once a second.
@@ -64,6 +65,10 @@ The installers use last month's location files when this month's are not out yet
 | Windows 11 x86_64, Ryzen 5 5600H with Radeon and RTX 3050 graphics | Tested |
 | Windows Server 2025 x86_64, software Direct3D | Tested on every change |
 | macOS | No collector yet |
+
+The [v0.5.0 performance notes](docs/v0.5.0.md) cover the latest Windows comparison. New sockets at a destination already on the globe update its count without restarting the arrival animation. The globe reuses the stars and land while the camera and layout stay still.
+
+### Earlier Windows measurements
 
 On that Windows 11 laptop on battery (1920×1080, 125% scaling, performance logging enabled), five launches took 0.75–1.33 s to show the first frame and 2.75–3.33 s to show connections. The maximized window showed 61 connections when three apps were selected.
 
@@ -88,7 +93,7 @@ To measure your own machine, turn on *Settings > Show performance*. It shows fra
 |---|---|
 | `core` | Connection model, `/proc` reader, lifecycle tracking |
 | `tcpdiag` | Per-connection byte counts from the Linux kernel |
-| `winnet` | Connections, processes, speeds and time zone from Windows |
+| `winnet` | Windows TCP tables, UDP event tracing, processes, speeds and time zone |
 | `geo` | Location database reader |
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |

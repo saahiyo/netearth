@@ -6,12 +6,14 @@ pub struct Settings {
     pub home: Option<core.Spot> = .None
     pub reduce_motion: bool = false
     pub perf: bool = false
+    pub udp: bool = false
 }
 
 fn milli(v: f64) -> i64 { std.f64.round(v * 1000.0).to_i64() }
 
 pub fn Settings.text(s: app.Settings) -> str {
     let out = "reduce_motion=${s.reduce_motion}\nperf=${s.perf}\n"
+    out.push("udp=${s.udp}\n")
     if s.home is .Some(h) { out.push("home_lon=${milli(h.lon)}\nhome_lat=${milli(h.lat)}\n") }
     out
 }
@@ -28,6 +30,7 @@ pub fn Settings.parse(text: str) -> app.Settings {
         let k: str = line[..cut].clone()
         if k == "reduce_motion" { s.reduce_motion = v == "true" }
         if k == "perf" { s.perf = v == "true" }
+        if k == "udp" { s.udp = v == "true" }
         if k == "home_lon" { lon = try { .Some(std.num.parse_i64(v)?) } catch { _ => .None } }
         if k == "home_lat" { lat = try { .Some(std.num.parse_i64(v)?) } catch { _ => .None } }
     }

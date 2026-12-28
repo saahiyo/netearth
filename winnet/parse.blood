@@ -105,6 +105,8 @@ pub fn identity(r: winnet.TcpRow) -> u64 {
     if r.pid == 0 { return 0 }
     let h = mix(mix(r.created, r.pid), (r.key.local.port.to_u64() << 16u64) | r.key.remote.port.to_u64())
     for ip in [r.key.local.ip, r.key.remote.ip] { h = mix(mix(h, ip.hi), ip.lo) }
+    // The high bit reserves a disjoint range for ETW flow IDs.
+    h &= 0x7fff_ffff_ffff_ffffu64
     if h == 0 { 1 } else { h }
 }
 

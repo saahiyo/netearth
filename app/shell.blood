@@ -52,7 +52,7 @@ fn entering(s: app.State, mut v: ui.View<app.Msg>, b: ui.Box) -> ui.Box {
     ui.Box { style: v.style(arriving(s, ui.Style {}, 16.0)), ..b }
 }
 
-pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
+fn draw(s: app.State, mut mesh: MapMesh, mut v: ui.View<app.Msg>) {
     let w = v.width()
     let h = v.height()
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
@@ -62,7 +62,7 @@ pub fn draw(s: app.State, mut v: ui.View<app.Msg>) {
         let calm = ease(s, mut v, "calm", if s.immersed { 1.0 } else { 0.0 }, ui.motion.REFLOW)
         if paged < 1.0 {
             let swell = 1.0 + 0.10 * paged.to_f64() + 0.025 * calm.to_f64()
-            overview(s, Look { lift: 90.0 * open, swell }, open, if calm > paged { calm } else { paged }, w, h, mut v)
+            overview(s, Look { lift: 90.0 * open, swell }, open, if calm > paged { calm } else { paged }, w, h, mut mesh, mut v)
         }
         if paged > 0.0 {
             v.col("veil", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(BG, paged)), transition: .Snap }) }) { mut v =>
@@ -104,8 +104,8 @@ fn readout(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
 }
 
 /// The globe with its figures and controls, which slide out below as the table or a screen opens.
-fn overview(s: app.State, look: Look, open: f32, paged: f32, w: f32, h: f32, mut v: ui.View<app.Msg>) {
-    globe_panel(s, look, w, h, mut v)
+fn overview(s: app.State, look: Look, open: f32, paged: f32, w: f32, h: f32, mut mesh: MapMesh, mut v: ui.View<app.Msg>) {
+    globe_panel(s, look, w, h, mut mesh, mut v)
     let away = if open > paged { open } else { paged }
     if away < 1.0 {
         v.col("left", spot(EDGE, h - 366.0 + 380.0 * away)) { mut v => live_block(s, mut v) }
@@ -240,6 +240,7 @@ fn notice(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
     let text = if s.save_failed { "Could not save settings." }
         else if s.placing { "Click the map to set your location." }
         else if s.home() is .None { "Set your location to draw lines." }
+        else if s.settings.udp && s.udp is .Failed { .. } { "UDP unavailable. See Settings for details." }
         else if s.snap is .Some(n) { if n.has_city { return } else { "Location database not installed." } }
         else { "Reading connections…" }
     v.col("notice", spot(0.0, 64.0)) { mut v =>
@@ -251,8 +252,7 @@ fn notice(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
 fn live_block(s: app.State, mut v: ui.View<app.Msg>) {
     let .Some(snap) = s.snap else { return }
     v.col("live", ui.Box { w: .Fixed { pt: BLOCK_W }, h: .Fixed { pt: 350.0 } }) { mut v =>
-        let fresh: u64 = 0
-        for i in 0..snap.live { if snap.rows[i].phase is .New { fresh += 1 } }
+        let fresh = s.totals.fresh
         v.row("count", ui.Box { h: .Fixed { pt: 46.0 }, gap: 6.0, align: .Baseline }) { mut v =>
             say(mut v, "n", "${snap.live}", 38.0, INK)
             say(mut v, "u", "connections", 13.0, MUTED)
@@ -260,7 +260,7 @@ fn live_block(s: app.State, mut v: ui.View<app.Msg>) {
         say(mut v, "sub", "${fresh} just opened · ${snap.rows.len() - snap.live} closed since start", 12.0, MUTED)
         let now: (u64, u64) = if s.history.len() > 0 { s.history[s.history.len() - 1] } else { (0, 0) }
         v.row("traffic", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-            link(mut v, "source", match s.source { .Some(n) => n.clone(), .None => "Internet TCP" }, 130.0, 12.0, false, .Source)
+            link(mut v, "source", match s.source { .Some(n) => n.clone(), .None => if snap.udp is .Active { .. } { "Internet TCP + UDP" } else { "Internet TCP" } }, 130.0, 12.0, false, .Source)
             say(mut v, "now", "↓ ${rate_text(.Some(now.0))}   ↑ ${rate_text(.Some(now.1))}", 12.0, INK)
         }
         v.col("chart", ui.Box.fixed(BLOCK_W, 48.0)) { mut v => v.tris(chart(s.history, BLOCK_W, 48.0)) }
@@ -285,8 +285,8 @@ fn live_block(s: app.State, mut v: ui.View<app.Msg>) {
         }
         v.col("list-${key}", ui.Box { style: v.style(arriving(s, ui.Style {}, 8.0)) }) { mut v =>
             match s.tab {
-                .Apps => ranked(s, chosen_first(s.picks, group(live_rows(snap), { r => r.process.clone() })), true, mut v)
-                .Countries => ranked(s, group(live_rows(snap), { r => r.country.clone() }), false, mut v)
+                .Apps => ranked(s, chosen_first(s.picks, s.totals.apps), true, mut v)
+                .Countries => ranked(s, s.totals.countries, false, mut v)
                 .Recent => recent(snap, mut v)
             }
         }
@@ -300,7 +300,10 @@ const LIST_H: f32 = 28.0
 fn chosen_first(picks: [app.Pick], groups: Vec<app.Group>) -> Vec<app.Group> {
     let out: Vec<app.Group> = []
     for on in [true, false] {
-        for g in groups { if (tint_of(picks, g.name) is .Some(_)) == on { out.push(g.clone()) } }
+        for g in groups {
+            if (tint_of(picks, g.name) is .Some(_)) == on { out.push(g.clone()) }
+            if out.len() == LIST_ROWS { return out }
+        }
     }
     out
 }
@@ -361,10 +364,7 @@ fn recent(snap: app.Snapshot, mut v: ui.View<app.Msg>) {
 
 /// Bottom right: four totals split by hairlines, and the way into the table.
 fn totals(s: app.State, mut v: ui.View<app.Msg>) {
-    let .Some(snap) = s.snap else { return }
-    let live = live_rows(snap)
-    let local: u64 = 0
-    for r in live { if !r.public { local += 1 } }
+    if s.snap is .None { return }
     let half: f32 = 150.0
     v.stack("totals", ui.Box.fixed(BLOCK_W, 176.0)) { mut v =>
         v.col("rules", ui.Box.fixed(BLOCK_W, 176.0)) { mut v =>
@@ -376,12 +376,12 @@ fn totals(s: app.State, mut v: ui.View<app.Msg>) {
         }
         v.col("figures", ui.Box.fixed(BLOCK_W, 176.0)) { mut v =>
             v.row("a", ui.Box { h: .Fixed { pt: 68.0 } }) { mut v =>
-                figure(mut v, "countries", group(live, { r => r.country.clone() }).len(), "Countries", half)
-                figure(mut v, "networks", group(live, { r => r.org.clone() }).len(), "Networks", half)
+                figure(mut v, "countries", s.totals.countries.len(), "Countries", half)
+                figure(mut v, "networks", s.totals.networks, "Networks", half)
             }
             v.row("b", ui.Box { h: .Fixed { pt: 68.0 } }) { mut v =>
-                figure(mut v, "apps", group(live, { r => r.process.clone() }).len(), "Apps", half)
-                figure(mut v, "local", local, "Local", half)
+                figure(mut v, "apps", s.totals.apps.len(), "Apps", half)
+                figure(mut v, "local", s.totals.local, "Local", half)
             }
             link(mut v, "open", "Show all connections  ↑", 200.0, 14.0, false, .ToggleTable)
         }
@@ -618,11 +618,26 @@ fn connection(r: app.Row, mut v: ui.View<app.Msg>) {
     toggle(mut v, "back", "Close", false, .Deselect)
 }
 
+fn udp_message(enabled: bool, status: winnet.UdpStatus) -> str {
+    if !enabled { return "Show UDP peers via ETW. May need administrator rights." }
+    match status {
+        .Off => "Starting Windows ETW…"
+        .Active { lost } => if lost > 0 { "Some events were lost. UDP totals may be incomplete." } else { "ETW active. Peers expire after 15 seconds of inactivity." }
+        .Failed { code: 5 } => "Access denied. Run as administrator to see UDP peers."
+        .Failed { code: 183 } => "ETW session in use. Close the other instance and toggle again."
+        .Failed { code } => "ETW unavailable (Windows error ${code}). Toggle to retry."
+    }
+}
+
 fn settings_screen(s: app.State, w: f32, mut v: ui.View<app.Msg>) {
     v.col("settings", ui.Box { w: .Fixed { pt: w }, gap: 16.0 }) { mut v =>
         say(mut v, "title", "Settings", 24.0, INK)
         setting(mut v, "motion", "Reduce motion", "Stops line, marker and camera animation.", if s.settings.reduce_motion { "On" } else { "Off" }, s.settings.reduce_motion, .ToggleMotion)
         setting(mut v, "perf", "Show performance", "Frame rate, processor, memory and startup time of NetEarth itself.", if s.settings.perf { "On" } else { "Off" }, s.settings.perf, .TogglePerf)
+        if std.os.target() == .Windows {
+            let label = if !s.settings.udp { "Off" } else if s.udp is .Failed { .. } { "Failed" } else { "On" }
+            setting(mut v, "udp", "UDP monitoring", udp_message(s.settings.udp, s.udp), label, s.settings.udp, .ToggleUdp)
+        }
         let from = match s.settings.home {
             .Some(h) => "Set by you: ${std.f64.round(h.lat).to_i64()}°, ${std.f64.round(h.lon).to_i64()}°."
             .None => if s.zone_home is .None { "Not set. Your time zone names no city. Use My location on the Overview screen." } else { "Your time zone's reference city." }
@@ -640,12 +655,6 @@ fn setting(mut v: ui.View<app.Msg>, key: str, name: str, about: str, value: str,
         v.col("t", ui.Box { w: .Fixed { pt: 360.0 }, gap: 2.0 }) { mut v => say(mut v, "n", name, 13.0, INK); say(mut v, "a", about, 12.0, MUTED) }
         toggle(mut v, "b", value, on, move msg)
     }
-}
-
-fn live_rows(snap: app.Snapshot) -> Vec<app.Row> {
-    let out: Vec<app.Row> = []
-    for i in 0..snap.live { out.push(snap.rows[i].clone()) }
-    out
 }
 
 /// Download as a bright line over a fading fill, upload as a dim line, sharing one scale.

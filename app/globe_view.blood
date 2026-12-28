@@ -115,7 +115,7 @@ fn spread(lane: u64) -> f32 {
 struct Lens { cam: globe.Camera, view: globe.View, radius: f64, cx: f32, cy: f32 }
 
 /// How the map is shown this frame, while it changes between looks.
-@derive(Copy)
+@derive(Copy, Eq)
 struct Look {
     /// How far the map moves up to clear the table.
     lift: f32
@@ -268,20 +268,47 @@ fn ground(world: globe.World, l: Lens, mut out: Vec<ui.engine.TriInst>) {
     halo(l, r - 1.0, r + 1.6, 0xF2FCFF, 1.0, 0.84, 0.0, mut out)
 }
 
-/// Everything on the map, in a `w` by `h` box.
-fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Vec<ui.engine.TriInst> {
-    let out: Vec<ui.engine.TriInst> = []
-    let l = lens(s, look, w, h)
-    stars(s, w, h, .Some(l), mut out)
-    ground(s.world, l, mut out)
+/// Inputs to the stars and ground. The world data stays fixed for the window's lifetime.
+@derive(Copy, Eq)
+struct Backdrop {
+    cam: globe.Camera
+    look: Look
+    w: f32
+    h: f32
+    immersed: bool
+    reduce_motion: bool
+}
 
+/// Keep just one view. Reuse its storage during camera motion and its triangles between moves.
+struct MapMesh {
+    key: Option<Backdrop> = .None
+    base: Vec<ui.engine.TriInst> = []
+    overlay: Vec<ui.engine.TriInst> = []
+}
+
+fn MapMesh.prepare(mut mesh: MapMesh, s: app.State, look: Look, w: f32, h: f32) -> Lens {
+    let l = lens(s, look, w, h)
+    let key = Backdrop { cam: s.cam, look, w, h, immersed: s.immersed, reduce_motion: s.settings.reduce_motion }
+    if mesh.key != .Some(key) {
+        mesh.base.clear()
+        stars(s, w, h, .Some(l), mut mesh.base)
+        ground(s.world, l, mut mesh.base)
+        mesh.key = .Some(key)
+    }
+    mesh.overlay.clear()
+    routes(s, l, s.marks, w, h, mut mesh.overlay)
+    l
+}
+
+fn routes(s: app.State, l: Lens, marks: [app.Marker], w: f32, h: f32, mut out: Vec<ui.engine.TriInst>) {
     let chosen = s.chosen_visible(marks)
     if s.home() is .Some(o) {
         let from = globe.on_sphere(o.lon, o.lat)
         // Coarser arcs when there are hundreds, so the map stays within what Direct3D draws.
         let steps: u64 = if marks.len() <= 200 { 32 } else if marks.len() <= 1000 { 8000 / marks.len() } else { 8 }
+        let arcs = Vec.with_capacity<globe.Seg>(steps)
         for m in marks {
-            let arcs: Vec<globe.Seg> = []
+            arcs.clear()
             globe.arc(l.view, from, globe.on_sphere(m.lon, m.lat), steps, spread(m.lane), mut arcs)
             let picked = chosen == .Some(place_key(m.lon, m.lat))
             let light = if chosen is .Some(_) && !picked { 0.25f32 } else { 1.0f32 }
@@ -334,7 +361,6 @@ fn map_tris(s: app.State, look: Look, marks: [app.Marker], w: f32, h: f32) -> Ve
             }
         }
     }
-    out
 }
 
 /// The place of the selected marker or connection.
@@ -393,12 +419,12 @@ pub fn wheel_zoom(dy: f32) -> f64 {
     std.f64.exp(d.to_f64() * -0.0075)
 }
 
-fn globe_panel(s: app.State, look: Look, w: f32, h: f32, mut v: ui.View<app.Msg>) {
-    let none: Vec<app.Marker> = []
-    let marks = match s.snap { .Some(snap) => markers(s, snap), .None => none }
-    let l = lens(s, look, w, h)
+fn globe_panel(s: app.State, look: Look, w: f32, h: f32, mut mesh: MapMesh, mut v: ui.View<app.Msg>) {
+    let marks = s.marks.view_of()
+    let l = mesh.prepare(s, look, w, h)
     v.col("globe", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        v.tris(map_tris(s, look, marks, w, h))
+        v.tris(mesh.base)
+        v.tris(mesh.overlay)
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, .. } => .Send(.Grab { x: e.x, y: e.y })

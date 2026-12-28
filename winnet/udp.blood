@@ -1,0 +1,70 @@
+namespace winnet
+
+@derive(Copy, Eq, Show)
+pub enum UdpStatus { Off, Active { lost: u64 }, Failed { code: u32 } }
+
+/// Only the sampler owns a monitor. Failure is sticky until the next explicit toggle.
+pub struct UdpMonitor {
+    priv current: winnet.UdpStatus = .Off
+    priv buffer: Vec<u8> = []
+}
+
+pub fn UdpMonitor.new() -> winnet.UdpMonitor { UdpMonitor {} }
+
+pub fn UdpMonitor.status(m: winnet.UdpMonitor) -> winnet.UdpStatus { m.current }
+
+pub fn UdpMonitor.enable(mut m: winnet.UdpMonitor, enabled: bool) needs { WinNet } {
+    if std.os.target() != .Windows { return }
+    if !enabled {
+        if m.current is .Active { .. } { WinNet.udp_stop() }
+        m.current = .Off
+        m.buffer = []
+    } else if m.current is .Off {
+        let code = WinNet.udp_start()
+        if code != 0 { m.current = .Failed { code }; return }
+        m.buffer = Vec.filled<u8>(2048 * UDP_ROW, 0u8)
+        m.current = .Active { lost: 0 }
+    }
+}
+
+fn UdpMonitor.append(mut m: winnet.UdpMonitor, mut s: core.Sample, names: Map<u64, str>) needs { WinNet } {
+    if std.os.target() != .Windows || !(m.current is .Active { .. }) { return }
+    let n: u32 = 0
+    let lost: u64 = 0
+    let code = WinNet.udp_read(mut m.buffer, mut n, mut lost)
+    if code != 0 {
+        m.enable(false)
+        m.current = .Failed { code }
+        return
+    }
+    m.current = .Active { lost }
+    append_udp(mut s, names, m.buffer, n.to_u64())
+}
+
+// Row layout is checked in udp_etw.c. Addresses and ports are in network order.
+const UDP_ROW: u64 = 64
+
+fn udp_ip(b: [u8], at: u64, v6: bool) -> core.Ip {
+    if v6 { core.Ip.from_v6(be(b, at, 8), be(b, at + 8, 8)) }
+    else { core.Ip.from_v4(be(b, at, 4).to_u32()) }
+}
+
+fn append_udp(mut s: core.Sample, names: Map<u64, str>, b: [u8], count: u64) {
+    for i in 0..count {
+        let r = i * UDP_ROW
+        if r + UDP_ROW > b.len() { s.malformed += 1; break }
+        let pid = le(b, r, 4)
+        let v6 = le(b, r + 4, 4) == 1
+        let key = core.SocketKey {
+            proto: .Udp
+            local: core.Endpoint { ip: udp_ip(b, r + 8, v6), port: be(b, r + 40, 2).to_u32() }
+            remote: core.Endpoint { ip: udp_ip(b, r + 24, v6), port: be(b, r + 42, 2).to_u32() }
+        }
+        let id = 0x8000_0000_0000_0000u64 | le(b, r + 44, 4)
+        let socket = core.Socket { key, inode: id, uid: 0, state: .UdpActive }
+        if !socket.has_peer() { continue }
+        s.sockets.push(socket)
+        if pid != 0 { s.owners.insert(id, core.Process { pid, name: names.lookup(pid) ?? "" }) }
+        s.traffic.insert(id, core.Traffic { sent: le(b, r + 48, 8), received: le(b, r + 56, 8) })
+    }
+}

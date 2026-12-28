@@ -1,7 +1,7 @@
 namespace app
 
 test "settings survive a round trip" {
-    let s = app.Settings { home: .Some(core.Spot { lon: -74.006, lat: 40.714 }), reduce_motion: true }
+    let s = app.Settings { home: .Some(core.Spot { lon: -74.006, lat: 40.714 }), reduce_motion: true, udp: true }
     assert Settings.parse(s.text()) == s
 }
 

@@ -54,7 +54,10 @@ test "the busiest map fits the 131072 triangles Direct3D draws" {
     let marks: Vec<app.Marker> = []
     for i in 0..600u64 { marks.push(Marker { lon: (i % 60).to_f64() * 6.0 - 180.0, lat: (i / 60).to_f64() * 14.0 - 63.0, count: 3, fresh: false }) }
     s.settings.home = .Some(core.Spot { lon: 0.0, lat: 0.0 })
-    let n = map_tris(s, Look { lift: 0.0, swell: 1.0 }, marks, 1400.0, 800.0).len()
+    s.marks = move marks
+    let mesh = MapMesh {}
+    let _ = mesh.prepare(s, Look { lift: 0.0, swell: 1.0 }, 1400.0, 800.0)
+    let n = mesh.base.len() + mesh.overlay.len()
     assert n < 131072 && n > 4096
 }
 
@@ -108,4 +111,122 @@ test "local ports distinguish connections to the same destination" {
     assert local_port("[::1]:8080") == ":8080"
     assert local_port("127.0.0.1:25") == ":25"
     assert local_port("") == ""
+}
+
+test "UDP activity follows search and export without adding its bytes twice to interface totals" {
+    let snap = snap_with(move [iface("wifi", 500)], true)
+    let udp = sample_row(1, "browser", "Japan", .Some(20))
+    udp.proto = "UDP"
+    udp.state = "UDP activity"
+    snap.rows.push(move udp)
+    snap.rows.push(sample_row(2, "browser", "Japan", .Some(100)))
+    snap.live = 2
+    assert traffic(snap, .None) == (120, 0)
+    assert traffic(snap, .Some("wifi")) == (500, 0)
+    assert arrange(snap.rows, "udp", .Down, true) == [0]
+    assert to_csv(snap.rows).contains("UDP") && to_json(snap.rows).contains("UDP")
+}
+
+test "UDP permission errors leave the table available and status updates while paused" {
+    let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
+    defer std.sync.Channel.release(move ch)
+    let s = State { world: globe.World.load() }
+    deliver(mut s, ch, move [sample_row(1, "browser", "", .None)], 1)
+    update(mut s, .TogglePause, ch)
+    update(mut s, .ToggleUdp, ch)
+    let snap = snap_with(move [], false)
+    snap.udp = .Failed { code: 5 }
+    assert ch.try_send(move snap) is .Ok(_)
+    update(mut s, .Tick, ch)
+    assert s.settings.udp && s.dirty && s.order == [0]
+    assert udp_message(s.settings.udp, s.udp).contains("denied")
+    update(mut s, .ToggleUdp, ch)
+    assert !s.settings.udp
+}
+
+fn located_row(id: u64, name: str, lon: f64, phase: core.Phase) -> app.Row {
+    let row = sample_row(id, name, "Japan", .None)
+    row.place = .Some((lon, 15.0))
+    row.phase = phase
+    row
+}
+
+fn deliver(mut s: app.State, ch: std.sync.Channel<app.Snapshot>, move rows: Vec<app.Row>, live: u64) {
+    let snap = snap_with(move [], true)
+    snap.live = live
+    snap.rows = move rows
+    assert ch.try_send(move snap) is .Ok(_)
+    update(mut s, .Tick, ch)
+}
+
+test "a place pulses once per continuous visit, even as sockets turn over" {
+    let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
+    defer std.sync.Channel.release(move ch)
+    let s = State { world: globe.World.load(), now_ns: PULSE_NS }
+    deliver(mut s, ch, move [located_row(1, "browser", 20.0, .Active)], 1)
+    assert !s.animating()
+    s.now_ns += PULSE_NS
+    deliver(mut s, ch, move [located_row(1, "browser", 20.0, .Active), located_row(2, "chat", 20.1, .New)], 2)
+    assert !s.animating() && s.marks.len() == 1 && s.marks[0].count == 2
+    assert s.marks[0].fresh && s.growth(s.marks[0]) == 1.0 && s.totals.fresh == 1
+    deliver(mut s, ch, move [], 0)
+    assert s.marks.is_empty() && s.births.len() == 0
+    s.now_ns += PULSE_NS
+    deliver(mut s, ch, move [located_row(3, "chat", 20.0, .New)], 1)
+    assert s.animating() && s.growth(s.marks[0]) == 0.0
+    s.now_ns += PULSE_NS
+    assert !s.animating() && s.growth(s.marks[0]) == 1.0
+}
+
+test "filtered destinations do not schedule frames and totals stay independent of the view" {
+    let ch: std.sync.Channel<app.Snapshot> = std.sync.Channel.new(2)
+    defer std.sync.Channel.release(move ch)
+    let s = State { world: globe.World.load(), now_ns: PULSE_NS }
+    let local = sample_row(3, "browser", "", .None)
+    local.public = false
+    deliver(mut s, ch, move [located_row(1, "browser", 10.0, .Active), located_row(2, "chat", 20.0, .New), local, located_row(4, "old", 30.0, .Closed)], 3)
+    assert s.animating() && s.order == [0, 1, 2]
+    update(mut s, .PickApp { name: "browser" }, ch)
+    assert !s.animating() && s.order == [0, 2] && s.marks.len() == 1 && s.marks[0].tint == .Some(0)
+    assert s.totals.apps.len() == 2 && s.totals.apps[0].count == 2 && s.totals.local == 1
+    assert s.totals.countries.len() == 1 && s.totals.networks == 1
+    update(mut s, .ClearApps, ch)
+    assert s.animating() && s.marks.len() == 2
+    update(mut s, .Query { text: "browser" }, ch)
+    assert !s.animating() && s.marks.len() == 1
+    update(mut s, .Query { text: "" }, ch)
+    update(mut s, .Show { screen: .History }, ch)
+    assert !s.animating() && s.order == [3]
+    update(mut s, .Show { screen: .Overview }, ch)
+    update(mut s, .ToggleMotion, ch)
+    assert !s.animating() && s.growth(s.marks[1]) == 1.0
+}
+
+test "a stationary globe reuses its base while routes change and invalidates on view changes" {
+    let mesh = MapMesh {}
+    let s = State { world: globe.World.load() }
+    let look = Look { lift: 0.0, swell: 1.0 }
+    let _ = mesh.prepare(s, look, 1000.0, 720.0)
+    let n = mesh.base.len()
+    assert n > 4096 && mesh.overlay.is_empty()
+    // A sentinel makes an unnecessary rebuild observable.
+    mesh.base.clear()
+    s.marks.push(Marker { lon: 0.0, lat: 15.0, count: 1, fresh: false })
+    let _ = mesh.prepare(s, look, 1000.0, 720.0)
+    assert mesh.base.is_empty() && !mesh.overlay.is_empty()
+    s.marks.clear()
+    s.cam.lon += 40.0
+    let _ = mesh.prepare(s, look, 1000.0, 720.0)
+    assert !mesh.base.is_empty() && mesh.overlay.is_empty()
+    mesh.base.clear()
+    s.settings.reduce_motion = true
+    let _ = mesh.prepare(s, look, 1000.0, 720.0)
+    assert !mesh.base.is_empty()
+    mesh.base.clear()
+    let _ = mesh.prepare(s, look, 900.0, 720.0)
+    assert !mesh.base.is_empty()
+    mesh.base.clear()
+    look.lift = 90.0
+    let _ = mesh.prepare(s, look, 900.0, 720.0)
+    assert !mesh.base.is_empty()
 }

@@ -55,6 +55,7 @@ pub enum SortBy { Process, Remote, Country, State, Down, Up, Age }
 /// Every word of `query` must appear in some field, ignoring case. A name in double quotes must be
 /// the whole process, country or network name.
 pub fn Row.matches(r: app.Row, query: str) -> bool {
+    if query.is_empty() { return true }
     if query.len() > 2 && query.starts_with("\"") && query.ends_with("\"") {
         let q = std.text.lower(query)
         return q == std.text.lower(exactly(r.process)) || q == std.text.lower(exactly(r.country)) || q == std.text.lower(exactly(r.org))
@@ -85,11 +86,39 @@ fn before(a: app.Row, b: app.Row, by: app.SortBy) -> bool {
 pub fn arrange(rows: [app.Row], query: str, by: app.SortBy, descending: bool) -> Vec<u64> {
     let run: Vec<u64> = []
     for i in 0..rows.len() { if rows[i].matches(query) { run.push(i) } }
+    sort_rows(mut run, rows, by, descending)
+    run
+}
+
+fn sort_rows(mut run: Vec<u64>, rows: [app.Row], by: app.SortBy, descending: bool) {
     run.sort_by { a, b =>
         let (x, y) = if descending { (b, a) } else { (a, b) }
         if before(rows[x], rows[y], by) { .Less } else if before(rows[y], rows[x], by) { .Greater } else { .Equal }
     }
-    run
+}
+
+/// Computed once per snapshot. Globe filters never change the overall totals.
+pub struct LiveTotals {
+    pub apps: Vec<app.Group> = []
+    pub countries: Vec<app.Group> = []
+    pub networks: u64 = 0
+    pub local: u64 = 0
+    pub fresh: u64 = 0
+}
+
+fn live_totals(snap: app.Snapshot) -> app.LiveTotals {
+    let rows = snap.rows.view_of()
+    let live = rows[0..snap.live]
+    let totals = LiveTotals {
+        apps: group(live, { r => r.process.clone() })
+        countries: group(live, { r => r.country.clone() })
+        networks: group(live, { r => r.org.clone() }).len()
+    }
+    for r in live {
+        if !r.public { totals.local += 1 }
+        if r.phase is .New { totals.fresh += 1 }
+    }
+    totals
 }
 
 /// Speeds are `.None` when none of the rows has one.

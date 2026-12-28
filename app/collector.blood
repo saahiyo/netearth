@@ -11,6 +11,7 @@ pub struct Snapshot {
     pub rates: Vec<core.IfaceRate>
     /// False when the kernel refused per-connection counters.
     pub per_conn: bool
+    pub udp: winnet.UdpStatus = .Off
     pub at_ns: u64
     pub took_ns: u64
     pub malformed: u64
@@ -21,7 +22,9 @@ pub struct Snapshot {
 pub const KEEP_CLOSED: u64 = 2000
 
 /// Samples until `ch` closes. A full channel drops the snapshot: the next one supersedes it.
-pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks, winnet.WinNet } {
+pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, changes: std.sync.Channel<bool>, every_ns: u64, dir: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.tasks.Tasks, winnet.WinNet } {
+    let udp = winnet.UdpMonitor.new()
+    defer { udp.enable(false) }
     let t = core.Tracker.new(KEEP_CLOSED)
     let city = map_db(dir, "city.mmdb")
     defer { std.ReadMap.close(move city) ?? () }
@@ -34,7 +37,8 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) 
     let prev_ns: u64 = 0
     loop {
         let start = std.sys.Clock.now()
-        let read = read_system()
+        if changes.try_recv() is .Ok(enabled) { udp.enable(enabled) }
+        let read = read_system(mut udp)
         let s = read.sample
         t.observe(s, start)
         locate(t.live, city.view_of(), city_db, asn.view_of(), asn_db, mut cache)
@@ -51,6 +55,7 @@ pub fn sample_loop(ch: std.sync.Channel<app.Snapshot>, every_ns: u64, dir: str) 
             has_asn: asn_db is .Some(_)
             rates
             per_conn: read.per_conn
+            udp: udp.status()
             at_ns: start
             took_ns: std.sys.Clock.now() - start
             malformed: s.malformed

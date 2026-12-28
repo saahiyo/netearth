@@ -15,9 +15,9 @@ pub fn busiest_first(mut v: Vec<core.Iface>) {
     }
 }
 
-pub fn read_system() -> app.Reading needs { std.sys.Fs, std.os.Libc, winnet.WinNet } {
+pub fn read_system(mut udp: winnet.UdpMonitor) -> app.Reading needs { std.sys.Fs, std.os.Libc, winnet.WinNet } {
     if std.os.target() == .Windows {
-        let r = winnet.collect()
+        let r = winnet.collect_with_udp(mut udp)
         let sample = r.sample
         busiest_first(mut sample.ifaces)
         return app.Reading { per_conn: r.per_conn, sample }

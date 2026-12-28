@@ -10,7 +10,8 @@ Package {
             "GetPerTcp6ConnectionEStats", "SetPerTcp6ConnectionEStats", "GetIfTable", "GetIfEntry2"
             "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle"
             "GetDynamicTimeZoneInformation", "GetProcessTimes", "K32GetProcessMemoryInfo"
+            "netearth_udp_start", "netearth_udp_stop", "netearth_udp_read"
         ]
-        windows: Link { libs: ["iphlpapi"] }
+        windows: Link { c_sources: ["udp_etw.c"], libs: ["iphlpapi", "advapi32"] }
     } }
 }
