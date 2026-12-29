@@ -1,5 +1,10 @@
 # NetEarth
 
+[![CI](https://github.com/saahiyo/netearth/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/saahiyo/netearth/actions/workflows/ci.yml)
+[![License MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Website](https://netearth.pages.dev/) · [Windows download](https://netearth.pages.dev/download/netearth-windows-x86_64.zip) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
 **See where your internet goes.** A desktop app for Windows and Linux, written in [BloodLang](https://github.com/anomalyco/blood), that shows your computer's network connections on a globe.
 
 ![NetEarth overview](docs/overview.png)
@@ -98,6 +103,7 @@ To measure your own machine, turn on *Settings > Show performance*. It shows fra
 | `globe` | Projections, world shapes, clustering |
 | `app` | Background sampling and the window |
 | `tools/worldgen` | Builds the world shapes from Natural Earth |
+| `site` | The website, plain HTML, CSS and JavaScript |
 | `pkg` | Copy of BloodLang's UI packages, v0.0.23, with four changes: a higher triangle limit in `ui/win/d3d12_win.c`, a window icon in `ui/win/shell_win.c`, a faster path for large meshes in `ui/gpu/encode.blood`, and a count of frames shown in `ui/window/shell.blood` |
 
 Design decisions and measurements are in [docs/PLAN.md](docs/PLAN.md).

@@ -1,4 +1,10 @@
-# NetEarth implementation plan
+# NetEarth development status
+
+NetEarth v0.5.0 supports Windows and Linux. Windows UDP monitoring is opt-in via ETW. The desktop app, Cloudflare Pages site and download function share this repository. See the [release notes](v0.5.0.md) for measurements and limitations and the [contributor guide](../CONTRIBUTING.md) for current checks.
+
+## Archived Linux prototype plan
+
+The following notes describe early feasibility tests. They are retained as historical context.
 
 Based on prototypes run on Blood 0.0.23, Ubuntu 22.04, wgpu-native v29.0.1.1, Clang 20.
 

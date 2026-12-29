@@ -50,12 +50,6 @@ jobs:
       - name: Open the window
         shell: pwsh
         run: tools/ci/window-windows.ps1 -Exe "$env:LOCALAPPDATA\Programs\NetEarth\netearth.exe" -Out screen.png
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: windows-screen
-          path: screen.png
-          if-no-files-found: ignore
       - name: Collect the download
         shell: pwsh
         run: |
@@ -65,10 +59,58 @@ jobs:
         with:
           name: netearth-windows-x86_64
           path: dist
+          retention-days: 3
+
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: |
+          node --check site/main.js
+          node --test tools/ci/pages.test.mjs
+          npx --yes wrangler@4.135.0 pages functions build --outdir "$RUNNER_TEMP/pages"
+
+  deploy-site:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_DEPLOY == 'true' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    needs: [website, secrets-scan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: netearth-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock wrangler@4.135.0
+      - name: Skip superseded builds
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Publish Pages
+        if: steps.head.outputs.sha == github.sha
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare Actions secret before deploying}"
+          node_modules/.bin/wrangler pages deploy site --project-name netearth --branch main
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows, website, secrets-scan]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -86,3 +128,69 @@ jobs:
           sha256sum netearth-windows-x86_64.zip > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
             --title "NetEarth $GITHUB_REF_NAME" netearth-windows-x86_64.zip SHA256SUMS.txt
+
+  sync-release:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.CLOUDFLARE_DEPLOY == 'true' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: netearth-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-package-lock wrangler@4.135.0
+      - name: Verify published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GITHUB_REF_NAME"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" -p netearth-windows-x86_64.zip -p SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish verified ZIP and update the download manifest
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare Actions secret before deploying}"
+          file=netearth-windows-x86_64.zip
+          key="builds/$GITHUB_SHA.zip"
+          node_modules/.bin/wrangler r2 object get netearth-releases/current.json --file old.json --remote
+          old_key=$(jq -r .key old.json)
+          old_previous=$(jq -r '.previous // empty' old.json)
+          [[ "$old_key" =~ ^(netearth-windows-x86_64\.zip|builds/[a-f0-9]{40}\.zip)$ ]]
+          node_modules/.bin/wrangler r2 object put "netearth-releases/$key" --file "$file" --remote
+          node_modules/.bin/wrangler r2 object get "netearth-releases/$key" --file staged.zip --remote
+          cmp "$file" staged.zip
+          sha=$(sha256sum "$file" | cut -d' ' -f1)
+          previous="$old_key"
+          if [[ "$old_key" == "$key" ]]; then previous="$old_previous"; fi
+          jq -n --arg key "$key" --arg previous "$previous" --arg version "$GITHUB_REF_NAME" \
+            --arg sha256 "$sha" --argjson size "$(wc -c < "$file")" \
+            '{key: $key, previous: $previous, version: $version, sha256: $sha256, size: $size}' > next.json
+          node_modules/.bin/wrangler r2 object put netearth-releases/current.json --file next.json --remote
+          curl --fail --retry 3 "https://netearth.pages.dev/download/$file" -o received.zip
+          cmp "$file" received.zip
+          curl --fail --retry 3 https://netearth.pages.dev/download/manifest.json | jq -e --arg sha "$sha" '.sha256 == $sha'
+
+  secrets-scan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history with Gitleaks
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/gitleaks.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git . --log-opts="--all --full-history -m" --redact=100

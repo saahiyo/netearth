@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetEarth: see where your internet goes</title>
+<meta name="description" content="A free desktop app for Windows and Linux that shows your computer's network connections on a globe.">
+<meta name="theme-color" content="#040f23">
+<meta property="og:title" content="NetEarth">
+<meta property="og:description" content="See where your internet goes. Native for Windows and Linux.">
+<meta property="og:image" content="https://netearth.pages.dev/social.png">
+<meta property="og:url" content="https://netearth.pages.dev/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=story2">
+<script type="module" src="main.js?v=story2"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="#top"><img src="icon.svg" alt="" width="32" height="32">NetEarth</a>
+    <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="navigation"></button>
+    <div id="navigation">
+      <span class="menu-label">Navigation</span>
+      <nav aria-label="Main">
+        <a href="#app">The app</a>
+        <a class="menu-demo" href="#tour">Feature tour</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="repo-link" href="https://github.com/saahiyo/netearth" target="_blank" rel="noopener noreferrer" aria-label="NetEarth repository on GitHub" title="NetEarth on GitHub">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#icon-github"/></svg>
+        </a>
+        <a class="nav-cta" href="#install">Get NetEarth <span aria-hidden="true">›</span></a>
+      </div>
+      <div class="developer-links" role="group" aria-label="Developer profiles">
+        <span class="menu-label">Developer</span>
+        <a href="https://github.com/saahiyo" target="_blank" rel="noopener noreferrer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="icon-github" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.3-3.2-.1-.3-.6-1.5.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.2-1.5 3.2-1.2 3.2-1.2.7 1.7.3 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></svg>
+          GitHub
+        </a>
+        <a href="https://x.com/shakirbuilds" target="_blank" rel="noopener noreferrer" aria-label="X">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="icon-x" fill-rule="evenodd" d="M2 2h6.4L14 9.5 20.5 2H23l-8 9.1L23 22h-6.4l-6-8.1L3.5 22H1l8.4-9.7L2 2Zm3.4 1.7L17.5 20.3h2.1L7.5 3.7Z"/></svg>
+          @shakirbuilds
+        </a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="pitch">
+      <a class="hero-tag" href="#app">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#a9d6ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m5 6-4 4 4 4m10-8 4 4-4 4M12 3 8 17"/>
+        </svg>
+        Built with BloodLang
+        <span>Try the globe <svg aria-hidden="true" width=".78em" height=".78em" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 2 4 4-4 4"/></svg></span>
+      </a>
+      <h1>See your connections.<em>Know where they go.</em></h1>
+      <p>See which apps are online and where they connect on a live globe. Your connection history stays on your computer.</p>
+      <div class="get">
+        <a id="download" href="/download/netearth-windows-x86_64.zip" aria-label="Download for Windows">
+          <svg viewBox="0 0 22 22" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M1 1h9v9H1zm11 0h9v9h-9zM1 12h9v9H1zm11 0h9v9h-9z"/></svg>
+          <span>Windows<small id="download-version">Download ZIP</small></span>
+          <svg class="action" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12m-5-5 5 5 5-5"/></svg>
+        </a>
+        <a id="other" href="#install" aria-label="Build for Linux">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="m6 8 4 4-4 4m7 0h4"/></svg>
+          <span>Linux<small>Build from source</small></span>
+          <svg class="action" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo" id="app" aria-labelledby="demo-title">
+    <div class="demo-copy">
+      <span class="eyebrow">A connection, in three steps</span>
+      <h2 id="demo-title">Follow the line.</h2>
+      <p>One illustrative route shows how NetEarth makes a connection legible. These are example endpoints, not traffic from your computer.</p>
+      <div class="story-steps" role="group" aria-label="Explore an example connection">
+        <button type="button" aria-pressed="true" data-story="app"><span class="story-number">01</span><span>App</span></button>
+        <button type="button" aria-pressed="false" data-story="place"><span class="story-number">02</span><span>Destination</span></button>
+        <button type="button" aria-pressed="false" data-story="local"><span class="story-number">03</span><span>On your device</span></button>
+      </div>
+      <p class="story-detail" id="story-detail" aria-live="polite">An example app starts a connection from your time zone’s main city.</p>
+      <p class="hint">Drag the globe or use arrow keys. Select a point to highlight its example route.</p>
+    </div>
+    <div class="globe-stage">
+      <div class="globe">
+        <canvas id="globe" tabindex="0" role="application" aria-label="Illustrative connection globe. Drag or use arrow keys to turn; click or press Enter to highlight a visible destination; Escape clears the highlight."></canvas>
+        <span class="place" id="place" hidden></span>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="tour" id="tour">
+    <span class="eyebrow">INSIDE NETEARTH</span>
+    <h2>Every connection has a story.</h2>
+    <div class="stage">
+      <div class="points">
+        <button type="button" aria-pressed="true" data-box="18 3 58 82">
+          <strong>The globe</strong>
+          <span>See live destinations on an atmospheric globe. Select a place to focus its routes and open its details.</span>
+        </button>
+        <button type="button" aria-pressed="false" data-box="1 57 23 38">
+          <strong>Your activity</strong>
+          <span>See traffic and activity at a glance. Open the full list to search, sort, filter and export.</span>
+        </button>
+        <button type="button" aria-pressed="false" data-box="74 69 25 28">
+          <strong>The totals</strong>
+          <span>Track traffic, countries and apps. Select multiple apps to give their routes distinct colours.</span>
+        </button>
+      </div>
+      <div class="shot" id="shot">
+        <img src="app.webp" width="1440" height="900" loading="lazy" alt="NetEarth native desktop app showing a dark globe, connection arcs, and compact traffic panels">
+        <i class="ring" id="ring"></i>
+      </div>
+    </div>
+    <p class="fine shot-note">Screenshot from a test machine. The preview globe above shows example routes only.</p>
+  </section>
+
+  <section class="private" id="privacy">
+    <h2>Your history stays local.</h2>
+    <div>
+      <p>Locations come from a local database. No account, no tracking and no external lookup of your connection history.</p>
+      <p id="zone">NetEarth doesn’t ask a service where you are. It starts the arcs from your time zone’s main city.</p>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Install NetEarth</h2>
+    <div class="tabs" role="tablist" aria-label="Operating system">
+      <button type="button" role="tab" id="tab-windows" aria-controls="windows" aria-selected="true">Windows</button>
+      <button type="button" role="tab" id="tab-linux" aria-controls="linux" aria-selected="false" tabindex="-1">Linux</button>
+    </div>
+    <div class="panel" id="windows" role="tabpanel" aria-labelledby="tab-windows">
+      <div class="build-info">
+        <span class="eyebrow">Windows build</span>
+        <p id="build-status" role="status">Enable JavaScript to view build details. The download remains available.</p>
+        <dl id="build-facts" hidden>
+          <div><dt>Version</dt><dd id="build-version"></dd></div>
+          <div><dt>ZIP size</dt><dd id="build-size"></dd></div>
+          <div class="digest"><dt>SHA-256</dt><dd><code id="build-sha"></code></dd></div>
+        </dl>
+      </div>
+      <ol>
+        <li><a href="/download/netearth-windows-x86_64.zip">Download the Windows ZIP</a>. Optionally verify its SHA-256 against the value above, then extract it.</li>
+        <li>Open PowerShell in the folder containing <code>install.ps1</code> and run:
+          <div class="code"><code>powershell -ExecutionPolicy Bypass -File install.ps1</code><button type="button" class="copy">Copy</button></div></li>
+        <li>Open NetEarth from the Start menu.</li>
+      </ol>
+      <p class="fine">The installer also downloads about 65 MB of location data. The app isn’t signed yet, so Windows may show a warning. Only download builds you trust.</p>
+    </div>
+    <div class="panel" id="linux" role="tabpanel" aria-labelledby="tab-linux">
+      <ol>
+        <li>To build on Linux, first confirm you have repository access and install the <a href="https://github.com/saahiyo/netearth#linux-x86_64">requirements in the README</a>, including the BloodLang compiler.</li>
+        <li>Get the code and run the installer:
+          <div class="code"><code>git clone https://github.com/saahiyo/netearth.git
+cd netearth
+./install.sh</code><button type="button" class="copy">Copy</button></div></li>
+        <li>Open NetEarth from your app menu.</li>
+      </ol>
+      <p class="fine">The installer also downloads about 65 MB of location data.</p>
+    </div>
+  </section>
+
+  <section class="know" id="faq">
+    <h2>Good to know</h2>
+    <div>
+      <details><summary>How accurate are the locations?</summary><p>They are approximate, and can be wrong by a city or even a country. Arcs join two places. They don’t show the route your data takes.</p></details>
+      <details><summary>Does it need administrator rights?</summary><p>Basic monitoring works without them. On Windows, run as administrator for per-connection TCP speeds or if Windows denies access to UDP monitoring.</p></details>
+      <details><summary>Does it show every connection?</summary><p>NetEarth samples once a second, so short connections can be missed. On Windows, turn on UDP monitoring in Settings to see recent UDP peers. Events can arrive a few seconds late. Peers move to History after 15 seconds of inactivity.</p></details>
+      <details><summary>Will it run on a Mac?</summary><p>Not yet. NetEarth runs on Windows and Linux.</p></details>
+    </div>
+  </section>
+  <section class="closing" aria-labelledby="closing-title">
+    <div class="closing-inner">
+      <span class="eyebrow">SEE THE BIGGER PICTURE</span>
+      <h2 id="closing-title">Your network, in focus.</h2>
+      <p>Know what connects, where it goes, and which app is behind it.</p>
+      <a class="button" href="#install">Get NetEarth <span aria-hidden="true">↗</span></a>
+      <span class="closing-orbit" aria-hidden="true"></span>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="#top"><img src="icon.svg" alt="" width="36" height="36">NetEarth</a>
+      <p>See where your internet goes.<br>Native for Windows and Linux.</p>
+      <div class="footer-socials" role="group" aria-label="Developer profiles">
+        <a href="https://github.com/saahiyo" target="_blank" rel="noopener noreferrer" aria-label="Developer on GitHub, saahiyo">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#icon-github"/></svg>
+        </a>
+        <a href="https://x.com/shakirbuilds" target="_blank" rel="noopener noreferrer" aria-label="Developer on X, shakirbuilds">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#icon-x"/></svg>
+        </a>
+      </div>
+    </div>
+    <div class="footer-links">
+      <strong>Explore</strong>
+      <a href="#app">The app</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </div>
+    <div class="footer-links">
+      <strong>Project</strong>
+      <a href="https://github.com/saahiyo/netearth">Source on GitHub</a>
+      <a href="https://github.com/saahiyo/netearth/releases/latest">Releases</a>
+      <a href="https://github.com/saahiyo/netearth/blob/main/LICENSE">MIT License</a>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <span>Inspired by <a href="https://mindcloud.co/" target="_blank" rel="noopener noreferrer">MindCloud</a> (site) · <a href="https://dribbble.com/shots/27930659-Global-Optical-Backbone-Interactive-3D-Internet-Map" target="_blank" rel="noopener noreferrer">uixNinja</a> (globe)</span>
+    <span>Location data by <a href="https://db-ip.com">DB-IP</a> · Map by Natural Earth.</span>
+    <a href="#top">Back to top ↑</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Deterministic Blood replay fixture"
+condition = "AND"
+paths = ['^pkg/verify/verify_tests\.blood$']
+regexTarget = "line"
+regexes = ['assert token == "bt1_13_crash_dst-v2__9_3_0_12"']

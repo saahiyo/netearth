@@ -7,3 +7,24 @@
 *.o
 *.obj
 /netearth
+/.wrangler/
+
+# Local configuration, credentials and network captures
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.pcap
+*.pcapng
+*.etl
+*.log
+*.mmdb
+node_modules/
+/dist/
+/screen.png
+/netearth-windows-x86_64.zip
