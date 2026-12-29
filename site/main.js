@@ -46,17 +46,18 @@ new ResizeObserver(syncBar).observe(document.body)
 // Where the arcs start: the visitor's time zone, read in the browser, as the app does.
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const home = ZONES[zone] ?? [-9, 39]
-const renamed = { Calcutta: 'Kolkata', Saigon: 'Ho Chi Minh City', Katmandu: 'Kathmandu', Rangoon: 'Yangon' }
-const city = renamed[zone.split('/').pop()] ?? zone.split('/').pop().replaceAll('_', ' ')
-const origin = ZONES[zone] ? city : 'a sample city'
 if (ZONES[zone]) {
+  // Browsers still report some cities by their former names.
+  const renamed = { Calcutta: 'Kolkata', Saigon: 'Ho Chi Minh City', Katmandu: 'Kathmandu', Rangoon: 'Yangon' }
+  const name = zone.split('/').pop().replaceAll('_', ' ')
+  const city = renamed[name] ?? name
   $('zone').textContent = `NetEarth doesn’t ask a service where you are. It starts the arcs from your time zone’s main city. This page does the same: your browser is set to ${city} time, so the globe above starts there.`
 }
 
 const CITIES = [
-  ['Singapore', 'Singapore', 104, 1], ['Frankfurt', 'Germany', 9, 50], ['São Paulo', 'Brazil', -47, -24], ['Ashburn', 'United States', -77, 39], ['Tokyo', 'Japan', 140, 36],
-  ['Cape Town', 'South Africa', 18, -34], ['Mumbai', 'India', 73, 19], ['Sydney', 'Australia', 151, -34], ['Dublin', 'Ireland', -6, 53], ['Los Angeles', 'United States', -118, 34], ['Nairobi', 'Kenya', 37, -1],
-].filter(([, , lon, lat]) => Math.hypot(lon - home[0], lat - home[1]) > 8)
+  ['Singapore', 104, 1], ['Frankfurt', 9, 50], ['São Paulo', -47, -24], ['Ashburn', -77, 39], ['Tokyo', 140, 36],
+  ['Cape Town', 18, -34], ['Mumbai', 73, 19], ['Sydney', 151, -34], ['Dublin', -6, 53], ['Los Angeles', -118, 34], ['Nairobi', 37, -1],
+].filter(([, lon, lat]) => Math.hypot(lon - home[0], lat - home[1]) > 8)
 
 const RAD = Math.PI / 180
 const unit = (lon, lat) => [Math.cos(lat * RAD) * Math.cos(lon * RAD), Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD)]
@@ -74,7 +75,7 @@ function route(a, b) {
   })
 }
 const start = unit(...home)
-const arcs = CITIES.map(([name, country, lon, lat], i) => ({ name, country, end: unit(lon, lat), path: route(start, unit(lon, lat)), born: 400 + i * 260 }))
+const arcs = CITIES.map(([name, lon, lat], i) => ({ name, end: unit(lon, lat), path: route(start, unit(lon, lat)), born: 400 + i * 260 }))
 
 function visible(p) {
   const angle = lon * RAD, tilt = lat * RAD
@@ -105,40 +106,22 @@ let spin = 0
 let tilt = 0
 let held = null
 let mouse = null
-let seen = false
-let selected = arcs.find((a) => visible(a.end)) ?? null
+let seen = true
+let selected = null
 let nearby = null
-let revealAt = null
-let step = 'app'
-const storySteps = [...document.querySelectorAll('[data-story]')]
-const storyDetail = $('story-detail')
-function setStep(next) {
-  step = next
-  if (next === 'place' && (!selected || !visible(selected.end))) selected = arcs.find((a) => visible(a.end)) ?? null
-  canvas.setAttribute('aria-description', next === 'place' && selected ? `Highlighted example route to ${selected.name}, ${selected.country}` : '')
-  for (const button of storySteps) button.setAttribute('aria-pressed', button.dataset.story === next)
-  if (next === 'app') storyDetail.textContent = `Imagine a browser opening a connection from ${origin}. This is an example, not a scan of your apps.`
-  if (next === 'place') {
-    const destination = selected ?? arcs.find((a) => visible(a.end))
-    storyDetail.textContent = destination
-      ? `Its example endpoint is in ${destination.name}, ${destination.country}. The line joins locations; it does not trace the path data takes.`
-      : 'Turn the globe to find an example destination.'
-  }
-  if (next === 'local') storyDetail.textContent = 'In the desktop app, geolocation and connection history stay on your device. This preview uses example routes only.'
-  wake()
-}
-for (const button of storySteps) button.addEventListener('click', () => setStep(button.dataset.story))
 const stars = Array.from({ length: 130 }, (_, i) => {
   const x = ((i * 16807 + 743) % 997) / 997
   const y = ((i * 48271 + 311) % 991) / 991
   return [x, y, i % 4, i % 17 === 0]
 })
 function select(a) {
-  selected = a
-  setStep(a ? 'place' : 'app')
+  selected = selected === a ? null : a
+  canvas.setAttribute('aria-description', selected ? `Highlighted route to ${selected.name}` : '')
+  wake()
 }
 let frame = 0
 let last = 0
+const began = performance.now()
 
 function resize() {
   const ratio = Math.min(devicePixelRatio, 2)
@@ -192,23 +175,23 @@ function draw(now) {
   })
 
   let near = null
-  const focus = step === 'place' && selected && see(selected.end)[2] > 0
+  const focus = selected && see(selected.end)[2] > 0
   for (const a of arcs) {
-    const age = still.matches ? 1e9 : (revealAt === null ? -1 : now - revealAt - a.born)
+    const age = still.matches ? 1e9 : now - began - a.born
     if (age < 0) continue
     const grown = 1 - Math.pow(1 - Math.min(1, age / 1100), 3)
     const pulse = still.matches ? -1 : (age / 2600) % 1.6
     const pts = a.path.map(see)
     const hot = mouse && Math.hypot(...see(a.end).slice(0, 2).map((v, k) => v - mouse[k])) < 18 && see(a.end)[2] > 0
     if (hot) near = a
-    g.lineWidth = hot || (focus && selected === a) ? 2.2 : 1.2
+    g.lineWidth = hot || selected === a ? 2.2 : 1.2
     for (let i = 1; i < pts.length; i++) {
       const t = i / 48
       if (t > grown) break
       const [p, q] = [pts[i - 1], pts[i]]
       if (p[2] < 0 && q[2] < 0) continue
       const lit = Math.max(0, 1 - Math.abs(t - pulse) * 9)
-      g.strokeStyle = `rgb(81 165 255 / ${hot || (focus && selected === a) ? .98 : focus ? .12 : .25 + .44 * lit})`
+      g.strokeStyle = `rgb(81 165 255 / ${hot || selected === a ? .98 : focus ? .12 : .25 + .44 * lit})`
       g.beginPath()
       g.moveTo(p[0], p[1])
       g.lineTo(q[0], q[1])
@@ -226,8 +209,8 @@ function draw(now) {
   }
   const h = see(start)
   if (h[2] > 0) {
-    g.fillStyle = step === 'app' ? 'rgb(96 165 250 / .45)' : 'rgb(96 165 250 / .22)'
-    g.beginPath(); g.arc(h[0], h[1], step === 'app' ? 17 : 11, 0, 7); g.fill()
+    g.fillStyle = 'rgb(96 165 250 / .22)'
+    g.beginPath(); g.arc(h[0], h[1], 11, 0, 7); g.fill()
     g.fillStyle = '#60a5fa'
     g.beginPath(); g.arc(h[0], h[1], 4.5, 0, 7); g.fill()
   }
@@ -287,7 +270,7 @@ canvas.addEventListener('keydown', (e) => {
     if (target) select(target)
     return
   }
-  if (e.key === 'Escape' && step === 'place') { e.preventDefault(); select(null); return }
+  if (e.key === 'Escape' && selected) { e.preventDefault(); select(selected); return }
   if (!step) return
   e.preventDefault()
   lon += step[0]
@@ -295,17 +278,7 @@ canvas.addEventListener('keydown', (e) => {
   wake()
 })
 new ResizeObserver(resize).observe(canvas)
-new IntersectionObserver(([e]) => {
-  seen = e.isIntersecting
-  if (seen) {
-    if (revealAt === null) {
-      revealAt = performance.now()
-      $('app').classList.add('in-view')
-    }
-    wake()
-  }
-}, { threshold: 0.12 }).observe($('app'))
-setStep('app')
+new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake() }).observe(canvas)
 still.addEventListener('change', wake)
 
 // Tour: a ring on wide screens, a close-up on narrow ones.

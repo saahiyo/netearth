@@ -13,8 +13,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="dm-sans.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=story2">
-<script type="module" src="main.js?v=story2"></script>
+<link rel="stylesheet" href="style.css?v=globe3">
+<script type="module" src="main.js?v=globe3"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -78,22 +78,16 @@
     </div>
   </section>
 
-  <section class="demo" id="app" aria-labelledby="demo-title">
+  <section class="demo" id="app">
     <div class="demo-copy">
-      <span class="eyebrow">A connection, in three steps</span>
-      <h2 id="demo-title">Follow the line.</h2>
-      <p>One illustrative route shows how NetEarth makes a connection legible. These are example endpoints, not traffic from your computer.</p>
-      <div class="story-steps" role="group" aria-label="Explore an example connection">
-        <button type="button" aria-pressed="true" data-story="app"><span class="story-number">01</span><span>App</span></button>
-        <button type="button" aria-pressed="false" data-story="place"><span class="story-number">02</span><span>Destination</span></button>
-        <button type="button" aria-pressed="false" data-story="local"><span class="story-number">03</span><span>On your device</span></button>
-      </div>
-      <p class="story-detail" id="story-detail" aria-live="polite">An example app starts a connection from your time zone’s main city.</p>
-      <p class="hint">Drag the globe or use arrow keys. Select a point to highlight its example route.</p>
+      <span class="eyebrow">Interactive preview</span>
+      <h2>Where does a connection begin?</h2>
+      <p>Each line starts in your time zone’s main city. Select a point to highlight an example route.</p>
+      <p class="hint">Drag or use the arrow keys to rotate. Enter highlights a route. Esc clears it.</p>
     </div>
     <div class="globe-stage">
       <div class="globe">
-        <canvas id="globe" tabindex="0" role="application" aria-label="Illustrative connection globe. Drag or use arrow keys to turn; click or press Enter to highlight a visible destination; Escape clears the highlight."></canvas>
+        <canvas id="globe" tabindex="0" role="application" aria-label="Example connection globe. Drag or use arrow keys to turn; select a visible destination with a click or Enter."></canvas>
         <span class="place" id="place" hidden></span>
       </div>
 
