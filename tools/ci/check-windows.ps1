@@ -6,7 +6,6 @@ Start-Sleep 3
 $lines = & $Probe
 if ($LASTEXITCODE) { throw "The probe exited with $LASTEXITCODE" }
 $real = Get-NetTCPConnection
-$lines | ForEach-Object { $_ }
 $tcp = $lines | Where-Object { $_ -like "tcp`t*" } | ForEach-Object { , ($_ -split "`t") }
 $mine = $tcp | Where-Object { $_[3] -eq 'Established' } | ForEach-Object { "$($_[1])|$($_[2])|$($_[4])" } | Sort-Object -Unique
 $theirs = $real | Where-Object State -eq 'Established' | ForEach-Object {
@@ -16,7 +15,6 @@ $theirs = $real | Where-Object State -eq 'Established' | ForEach-Object {
 } | Sort-Object -Unique
 $missing = $theirs | Where-Object { $_ -notin $mine }
 "established: NetEarth $($mine.Count), Windows $($theirs.Count), only in Windows $(@($missing).Count)"
-$missing
 $c = $tcp | Where-Object { $_[4] -eq "$($load.Id)" -and $_[3] -eq 'Established' } | Select-Object -First 1
 if (-not $c) { throw 'The test download is missing' }
 if ($c[5] -ne 'curl.exe') { throw "Wrong process name: $($c[5])" }

@@ -49,7 +49,7 @@ jobs:
           .\install.ps1 -Month '2099-01', $now.ToString('yyyy-MM'), $now.AddMonths(-1).ToString('yyyy-MM')
       - name: Open the window
         shell: pwsh
-        run: tools/ci/window-windows.ps1 -Exe "$env:LOCALAPPDATA\Programs\NetEarth\netearth.exe" -Out screen.png
+        run: tools/ci/window-windows.ps1 -Exe "$env:LOCALAPPDATA\Programs\NetEarth\netearth.exe"
       - name: Collect the download
         shell: pwsh
         run: |

@@ -7,7 +7,9 @@
 
 **See where your internet goes.** A desktop app for Windows and Linux, written in [BloodLang](https://github.com/anomalyco/blood), that shows your computer's network connections on a globe.
 
-![NetEarth overview](docs/overview.png)
+![NetEarth showing simulated network connections](site/social.png)
+
+The screenshot uses synthetic traffic to keep real process names and network details private.
 
 - Live TCP connections, optional Windows UDP activity via ETW and connected UDP sockets on Linux
 - A full-window globe with clustered markers and a line to each place
