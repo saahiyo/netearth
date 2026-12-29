@@ -287,7 +287,7 @@ canvas.addEventListener('keydown', (e) => {
     if (target) select(target)
     return
   }
-  if (e.key === 'Escape' && selected) { e.preventDefault(); select(null); return }
+  if (e.key === 'Escape' && step === 'place') { e.preventDefault(); select(null); return }
   if (!step) return
   e.preventDefault()
   lon += step[0]
