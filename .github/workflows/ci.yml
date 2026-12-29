@@ -122,10 +122,27 @@ jobs:
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare Actions secret before deploying}"
           file=netearth-windows-x86_64.zip
+          key="builds/$GITHUB_SHA.zip"
           node_modules/.bin/wrangler pages deploy site --project-name netearth --branch main
-          node_modules/.bin/wrangler r2 object put "netearth-releases/$file" --file "$file" --remote
+          node_modules/.bin/wrangler r2 object get netearth-releases/current.json --file old.json --remote
+          old_key=$(jq -r .key old.json)
+          old_previous=$(jq -r '.previous // empty' old.json)
+          [[ "$old_key" =~ ^(netearth-windows-x86_64\.zip|builds/[a-f0-9]{40}\.zip)$ ]]
+          node_modules/.bin/wrangler r2 object put "netearth-releases/$key" --file "$file" --remote
+          node_modules/.bin/wrangler r2 object get "netearth-releases/$key" --file staged.zip --remote
+          cmp "$file" staged.zip
+          sha=$(sha256sum "$file" | cut -d' ' -f1)
+          jq -n --arg key "$key" --arg previous "$old_key" --arg version "main ${GITHUB_SHA:0:7}" \
+            --arg sha256 "$sha" --argjson size "$(wc -c < "$file")" \
+            '{key: $key, previous: $previous, version: $version, sha256: $sha256, size: $size}' > next.json
+          node_modules/.bin/wrangler r2 object put netearth-releases/current.json --file next.json --remote
           curl --fail --retry 3 "https://netearth.pages.dev/download/$file" -o received.zip
           cmp "$file" received.zip
+          curl --fail --retry 3 https://netearth.pages.dev/download/manifest.json | jq -e --arg sha "$sha" '.sha256 == $sha'
+          if [[ -n "$old_previous" && "$old_previous" != "$old_key" && "$old_previous" != "$key" ]]; then
+            [[ "$old_previous" =~ ^(netearth-windows-x86_64\.zip|builds/[a-f0-9]{40}\.zip)$ ]]
+            node_modules/.bin/wrangler r2 object delete "netearth-releases/$old_previous" --remote
+          fi
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
